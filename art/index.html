@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Time Trails</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#101b28" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/stage.css" />
+    <script type="importmap">
+      { "imports": { "three": "/three.js", "three/addons/": "/addons/" } }
+    </script>
+  </head>
+  <body data-work="trails">
+    <canvas
+      id="scene"
+      aria-label="Time Trails. Drag or use the arrow keys to orbit. Scroll to zoom."
+      tabindex="0"
+    ></canvas>
+    <div id="shade"></div>
+    <header class="ui">
+      <div id="signature">
+        <svg viewBox="0 0 42 42" aria-hidden="true">
+          <g fill="none" stroke="currentColor" stroke-width="1.6" transform="rotate(-27 21 21)">
+            <ellipse cx="15" cy="21" rx="10" ry="16" />
+            <ellipse cx="21" cy="21" rx="10" ry="16" />
+            <ellipse cx="27" cy="21" rx="10" ry="16" />
+          </g></svg
+        ><span id="subject">Motion study</span>
+      </div>
+      <nav aria-label="Artworks">
+        <a href="?piece=trails" id="tab-trails">Time Trails</a>
+        <a href="?piece=flight" id="tab-flight">Film</a>
+      </nav>
+      <div id="top">
+        <button id="audio" aria-label="Sound" aria-pressed="false" title="Turn on sound (M)">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 9v6" />
+            <path id="mute" d="M3 3L21 21" />
+          </svg>
+        </button>
+        <button id="full" aria-label="Full screen" title="Full screen (F)">
+          <svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" /></svg>
+        </button>
+      </div>
+    </header>
+    <main class="ui">
+      <section id="legend">
+        <div>
+          <h1 id="title"></h1>
+          <p id="hint"></p>
+        </div>
+        <div id="tools">
+          <button id="reset" aria-label="Reset artwork" title="Reset artwork (R)">
+            <svg viewBox="0 0 24 24"><path d="M5 9a8 8 0 1 1 0 6M5 4v5h5" /></svg>
+          </button>
+          <button id="still" aria-label="Save picture" title="Save picture (P)">
+            <svg viewBox="0 0 24 24">
+              <path d="M5 7h3l2-3h4l2 3h3q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V9q0-2 2-2Z" />
+              <circle cx="12" cy="13" r="4" />
+            </svg>
+          </button>
+          <button
+            id="tune"
+            aria-label="Adjust artwork"
+            aria-expanded="false"
+            aria-controls="controls"
+            title="Adjust artwork"
+          >
+            <svg viewBox="0 0 24 24">
+              <path d="M3 7h3m5 0h10M3 17h10m5 0h3" />
+              <circle cx="8.5" cy="7" r="2.5" />
+              <circle cx="15.5" cy="17" r="2.5" />
+            </svg>
+          </button>
+        </div>
+      </section>
+      <div id="transport">
+        <button id="play" aria-label="Pause" title="Play or pause (Space)">
+          <svg viewBox="0 0 24 24">
+            <path id="symbol" fill="currentColor" stroke="none" d="M6 4h4v16H6zM14 4h4v16h-4z" />
+          </svg>
+        </button>
+        <div id="timeline">
+          <div id="exposures" aria-hidden="true"></div>
+          <input
+            type="range"
+            id="seek"
+            aria-label="Time in seconds"
+            min="0"
+            max="24"
+            value="0"
+            step=".01"
+          />
+        </div>
+        <output id="time" for="seek">0:00 / 0:24</output>
+        <button id="quiet" aria-label="Hide controls" title="Hide controls (H)">
+          <svg viewBox="0 0 24 24">
+            <path d="M2 12Q12 -2 22 12Q12 26 2 12Z" />
+            <circle cx="12" cy="12" r="3" />
+            <path d="M4 3l16 18" />
+          </svg>
+        </button>
+      </div>
+      <section id="controls" hidden aria-label="Exposure settings">
+        <div class="line">
+          <label for="history">Trail length</label
+          ><output id="historyValue" for="history">10 s</output>
+        </div>
+        <input type="range" id="history" min=".5" max="24" step=".25" value="10" />
+        <div class="line">
+          <label for="spacing">Frame spacing</label
+          ><output id="spacingValue" for="spacing">0.4 s</output>
+        </div>
+        <input type="range" id="spacing" min=".08" max="1.2" step=".04" value=".4" />
+        <div class="line">
+          <label for="backdrop">Backdrop</label
+          ><output id="backdropValue" for="backdrop">40%</output>
+        </div>
+        <input type="range" id="backdrop" min="0" max="1" step=".01" value=".4" />
+      </section>
+    </main>
+    <button id="restore" title="Show controls (H)" aria-label="Show controls" hidden>
+      <svg viewBox="0 0 24 24">
+        <path d="M2 12Q12 -2 22 12Q12 26 2 12Z" />
+        <circle cx="12" cy="12" r="3" />
+      </svg>
+    </button>
+    <div id="loading" role="status">Loading exposures…</div>
+    <div id="toast" role="status" hidden></div>
+    <script type="module">
+      if (new URLSearchParams(location.search).has('proof')) document.body.classList.add('proof');
+      else await import('./stage.js');
+    </script>
+  </body>
+</html>
