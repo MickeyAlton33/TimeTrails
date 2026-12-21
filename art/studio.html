@@ -139,6 +139,11 @@
             <div id="surface">
               <video id="source" muted playsinline preload="metadata" hidden></video>
               <img id="preview" alt="Selected video frame" draggable="false" hidden />
+              <canvas
+                id="space"
+                hidden
+                aria-label="3D motion. Drag to orbit or use the camera sliders."
+              ></canvas>
               <svg id="path" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
                 <polyline />
               </svg>
@@ -272,6 +277,57 @@
 
           <section id="effects" hidden>
             <h2 id="effectsTitle">Shape the trail</h2>
+            <div class="switch" id="viewMode" role="group" aria-label="Output view">
+              <button id="view3D" aria-pressed="true">3D motion</button>
+              <button id="view2D" aria-pressed="false">Front edit</button>
+            </div>
+            <div id="spatial">
+              <div class="row">
+                <label for="depth">Time depth</label><output id="depthValue" for="depth"></output>
+              </div>
+              <input type="range" id="depth" min=".05" max="4" step=".05" value="1" />
+              <div class="row">
+                <label for="thickness">Body thickness</label
+                ><output id="thicknessValue" for="thickness"></output>
+              </div>
+              <input type="range" id="thickness" min=".05" max="3" step=".05" value="1" />
+              <div class="row viewPresets">
+                <button class="frame" id="face">Front</button>
+                <button class="frame" id="quarter">Orbit</button>
+                <button class="frame" id="edge">Side</button>
+              </div>
+              <p id="moveHint" class="fine">Drag to orbit. Scroll over the picture to zoom.</p>
+              <details id="cameraSettings">
+                <summary>Camera &amp; stage <output id="direction"></output></summary>
+                <div class="row">
+                  <label for="yaw">Orbit angle</label><output id="yawValue" for="yaw"></output>
+                </div>
+                <input type="range" id="yaw" min="-180" max="180" step="1" value="34" />
+                <div class="row">
+                  <label for="pitch">Tilt</label><output id="pitchValue" for="pitch"></output>
+                </div>
+                <input type="range" id="pitch" min="-85" max="85" step="1" value="10" />
+                <div class="row">
+                  <label for="zoom">Zoom</label><output id="zoomValue" for="zoom"></output>
+                </div>
+                <input type="range" id="zoom" min=".2" max="4" step=".01" value=".8" />
+                <div class="row">
+                  <label for="sweep">Camera travel</label
+                  ><output id="sweepValue" for="sweep"></output>
+                </div>
+                <input type="range" id="sweep" min="-360" max="360" step="1" value="0" />
+                <p class="fine">Adds this rotation over the full movie.</p>
+                <label class="toggle"
+                  ><input id="backdrop" type="checkbox" checked />Show background</label
+                >
+                <label class="toggle"><input id="path3D" type="checkbox" />Show motion paths</label>
+                <p class="fine">
+                  Depth represents elapsed time. Each body follows its recorded silhouette. Hidden
+                  surfaces and background gaps are estimated.
+                </p>
+              </details>
+            </div>
+
             <div id="layerTools" hidden>
               <p id="layerSource" class="fine"></p>
               <div class="switch" id="layerTabs" role="group" aria-label="Layer inspector">
@@ -299,7 +355,15 @@
                   <h3>Position</h3>
                   <button id="resetPosition" class="text">Reset</button>
                 </div>
-                <p class="fine">Drag in the preview to place the selected object.</p>
+                <p id="placementHint" class="fine">
+                  Drag in the preview to place the selected object.
+                </p>
+                <div id="zControl">
+                  <div class="row">
+                    <label for="z">Z offset</label><output for="z" id="zValue"></output>
+                  </div>
+                  <input type="range" id="z" min="-2" max="2" step=".01" value="0" />
+                </div>
                 <div class="coordinates">
                   <label for="x">X</label>
                   <div class="seconds">
@@ -439,10 +503,11 @@
                 >Keep original audio in export</span
               ></label
             >
-            <details>
+            <details id="savedSettings">
               <summary>Reusable workflow</summary>
               <p class="fine">
-                Save trail and audio settings only. The file excludes footage, filenames and masks.
+                Save trail, camera and audio settings. The file excludes footage, filenames and
+                masks.
               </p>
               <div class="row">
                 <button class="frame" id="saveStyle">Save JSON</button>
@@ -456,7 +521,7 @@
               </button>
               <div id="deliverables">
                 <button id="export" class="primary">
-                  <svg><use href="#downloadIcon" /></svg>Export MP4
+                  <svg><use href="#downloadIcon" /></svg><span id="exportLabel">Export MP4</span>
                 </button>
                 <a id="download" class="primary" hidden download
                   ><svg><use href="#downloadIcon" /></svg>Save MP4</a
@@ -464,7 +529,7 @@
                 <button
                   id="blender"
                   class="frame"
-                  title="Editable cutouts, trails and a reference render"
+                  title="Individual animated 3D poses, camera and front reference"
                 >
                   Blender project
                 </button>

@@ -137,6 +137,47 @@ class Layers(unittest.TestCase):
         self.assertIsNone(live["frames"][3])
         self.assertEqual(live["frames"][4][0], 0)
 
+    def test_twelve_objects_keep_independent_depth_and_delay(self):
+        items = [
+            dict(self.red, z=k / 20, settings=dict(count=k, spacing=1))
+            for k in range(12)
+        ]
+        spec, _ = space.prepare(
+            self.store, dict(layers=[self.base, *items]), studio.style
+        )
+        self.assertEqual(len(spec["tracks"]), 12)
+        for k, track in enumerate(spec["tracks"]):
+            self.assertEqual(track["z"], k / 20)
+            self.assertEqual(len(track["exposures"]), k + 1)
+        with self.assertRaises(ValueError):
+            space.prepare(
+                self.store, dict(layers=[self.base, *items, self.blue]), studio.style
+            )
+
+    def test_pause_loop_cut_and_empty_mask(self):
+        data = dict(
+            layers=[
+                self.base,
+                dict(self.blue, speed=2, repeat="hold"),
+                dict(self.red, speed=2, repeat="loop"),
+            ]
+        )
+        spec, _ = space.prepare(self.store, data, studio.style)
+        held, looped = spec["tracks"]
+        self.assertEqual(
+            held["exposures"][0]["frames"][5], held["exposures"][0]["frames"][7]
+        )
+        self.assertEqual(looped["exposures"][0]["frames"][4][0], 0)
+        self.assertIsNone(looped["exposures"][1]["frames"][4])
+        mix = self.compose(self.red)
+        mix.objects[0].track.cuts[4] = True
+        cut = space.describe(mix, [self.base, self.red], {}, False)["tracks"][0]
+        self.assertIsNone(cut["exposures"][1]["frames"][5])
+        self.assertEqual(cut["exposures"][1]["frames"][6][0], 4)
+        mask = self.store.root / self.red["id"] / "masks/4.png"
+        cv2.imwrite(str(mask), np.zeros((96, 144), np.uint8))
+        self.assertIsNone(space.pose(mask.parent.parent, 4))
+
     def test_blender_tracks_share_source_meshes(self):
         root = self.root / "stage"
         data = dict(layers=[self.base, self.red, dict(self.red, speed=0.5)], audio=0)

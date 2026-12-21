@@ -313,14 +313,15 @@ def prepare(store, data, style, active=None, generation="active"):
             raise ValueError("Track an object before opening the 3D view.")
         raw = [dict(id=active.name, settings=data["settings"])]
         source = SimpleNamespace(
-            root=active.parent, takes={active.name: dict(id=active.name, role="base", tracked=True)}
+            root=active.parent,
+            takes={active.name: dict(id=active.name, role="base", tracked=True)},
         )
     if (
         not isinstance(raw, list)
-        or not 1 <= len(raw) <= 9
+        or not 1 <= len(raw) <= 13
         or not all(isinstance(p, dict) for p in raw)
     ):
-        raise ValueError("Choose a background and up to eight subjects.")
+        raise ValueError("Choose a background and up to twelve subjects.")
     mix = Mix(source, [dict(p, visible=True) for p in raw], style)
     spec = describe(
         mix, raw, data.get("camera", {}), source.takes[raw[0]["id"]]["tracked"]

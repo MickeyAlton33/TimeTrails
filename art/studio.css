@@ -255,7 +255,8 @@ main {
   align-items: center;
   justify-content: center;
   padding: 28px 20px 5vh;
-  background: radial-gradient(ellipse 44% 44% at 67% 32%, #a9623722, transparent),
+  background:
+    radial-gradient(ellipse 44% 44% at 67% 32%, #a9623722, transparent),
     radial-gradient(ellipse 64% 45% at 32% 27%, #277e821f, transparent),
     linear-gradient(#151d21, #101619);
 }
@@ -1568,4 +1569,44 @@ input[type='color']::-webkit-color-swatch {
   #guides svg {
     display: none;
   }
+}
+#space {
+  touch-action: none;
+  cursor: grab;
+  z-index: 4;
+  background: #000;
+}
+#space:active {
+  cursor: grabbing;
+}
+#viewMode {
+  margin: 4px 0 10px;
+}
+#spatial {
+  margin-bottom: 17px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 15px;
+}
+#spatial .row {
+  margin-top: 10px;
+}
+#spatial .viewPresets {
+  gap: 6px;
+}
+.viewPresets button {
+  flex: 1;
+  font-size: 13px;
+}
+#spatial .fine {
+  margin: 8px 0 0;
+}
+#cameraSettings {
+  margin-top: 12px;
+}
+#direction {
+  float: right;
+  font-size: 12px;
+}
+#layerSource {
+  margin-top: 3px;
 }

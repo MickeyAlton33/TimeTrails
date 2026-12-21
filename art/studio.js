@@ -64,7 +64,7 @@ let serial = 0,
 const mixing = () => step === 5;
 const timeline = () => (mixing() ? layers[0].meta : clip);
 const masked = () => !!clip && clean();
-const atLimit = () => layers.length >= 9;
+const atLimit = () => layers.length >= 13;
 const saved = () => savedSelection === JSON.stringify(payload());
 let aim = { x: 0.5, y: 0.5 };
 const keys = () => modes[method];
@@ -220,7 +220,159 @@ function pump() {
   image.onerror = () => finish(false);
   image.src = bust(url);
 }
+// Orbit instantly on cached meshes. A single queued request follows a scrub.
+let spatial = true,
+  stage,
+  loadingStage = false,
+  nextView,
+  spaceKey,
+  spaceSpec,
+  revision = 0;
+const orbitFields = ['depth', 'thickness', 'yaw', 'pitch', 'zoom', 'sweep'];
+const view3D = () => step >= 4 && spatial && !original;
+function camera() {
+  return {
+    ...Object.fromEntries(orbitFields.map((id) => [id, number(id)])),
+    backdrop: $('backdrop').checked,
+    path: $('path3D').checked,
+  };
+}
+function spaceData() {
+  return mixing() ? { layers: sceneData() } : { settings: settings() };
+}
+async function drawSpace() {
+  if (loadingStage) return;
+  loadingStage = true;
+  const spinner = setTimeout(() => {
+    if (view3D() && !playing) $('loading').hidden = false;
+  }, 280);
+  try {
+    if (!stage) {
+      const { Stage } = await import('/space.js');
+      stage = new Stage($('space'));
+    }
+    while (nextView && view3D()) {
+      const { job, idx, cam, key } = nextView;
+      nextView = null;
+      if (spaceKey !== key) {
+        const r = await fetch('/api/space', {
+          method: 'POST',
+          headers: { 'X-Time-Trails': '1', 'Content-Type': 'application/json' },
+          body: JSON.stringify(job),
+        });
+        const result = await r.json();
+        if (!r.ok) throw Error(result.error || 'Could not prepare the 3D view.');
+        spaceSpec = result;
+        spaceKey = key;
+      }
+      if (!view3D()) break;
+      await stage.draw(spaceSpec, idx, cam);
+    }
+  } catch (e) {
+    if (view3D()) {
+      pause();
+      setSpatial(false);
+      error((e.message || 'WebGL is unavailable.') + ' Showing the front edit.');
+    }
+  } finally {
+    clearTimeout(spinner);
+    loadingStage = false;
+    $('loading').hidden = true;
+  }
+}
+function requestSpace() {
+  latest = queued = shown = null;
+  $('preview').hidden = true;
+  const job = spaceData();
+  nextView = { job, idx: frame, cam: camera(), key: revision + JSON.stringify(job) };
+  drawSpace();
+}
+function cameraLabels() {
+  for (const id of orbitFields) {
+    rangeStyle($(id));
+    $(id + 'Value').textContent = ['yaw', 'pitch', 'sweep'].includes(id)
+      ? number(id) + '°'
+      : number(id).toFixed(2) + '×';
+  }
+  $('direction').textContent = number('yaw') + '° / ' + number('pitch') + '°';
+}
+function setSpatial(on, refresh = true) {
+  spatial = on;
+  $('spatial').hidden = !on;
+  $('zControl').hidden = !on;
+  $('advancedToggle').hidden = on;
+  $('advanced').hidden = on || $('advancedToggle').getAttribute('aria-expanded') !== 'true';
+  $('placementHint').textContent = on
+    ? 'Use X, Y and Z to position the subject. Drag the picture to orbit.'
+    : 'Drag in the preview to place the selected object.';
+  $('view3D').setAttribute('aria-pressed', String(on));
+  $('view2D').setAttribute('aria-pressed', String(!on));
+  $('exportLabel').textContent = on ? '3D MP4' : 'Export MP4';
+  $('export').title = on
+    ? 'Render this camera and its movement'
+    : 'Export the front composite with 2D effects';
+  cameraLabels();
+  if (refresh) {
+    clearCompare();
+    resetExport();
+    if (mixing()) positionGuide();
+    view();
+  }
+}
+function setCamera(changes = {}) {
+  for (const [id, value] of Object.entries(changes)) $(id).value = value;
+  cameraLabels();
+  resetExport();
+  clearCompare();
+  view();
+}
+$('view3D').onclick = () => setSpatial(true);
+$('view2D').onclick = () => setSpatial(false);
+$('face').onclick = () => setCamera({ yaw: 0, pitch: 0, zoom: 1, sweep: 0 });
+$('quarter').onclick = () => setCamera({ yaw: 34, pitch: 10, zoom: 0.8, sweep: 0 });
+$('edge').onclick = () => setCamera({ yaw: 90, pitch: 0, zoom: 0.76, sweep: 0 });
+for (const id of [...orbitFields, 'path3D', 'backdrop']) $(id).oninput = () => setCamera();
+let grabbed;
+$('space').onpointerdown = (e) => {
+  if (!e.isPrimary || e.button !== 0 || pending) return;
+  e.currentTarget.setPointerCapture(e.pointerId);
+  grabbed = {
+    id: e.pointerId,
+    x: e.clientX,
+    y: e.clientY,
+    yaw: number('yaw'),
+    pitch: number('pitch'),
+  };
+};
+$('space').onpointermove = (e) => {
+  if (!grabbed || grabbed.id !== e.pointerId || pending) return;
+  const distance = Math.max(1, e.currentTarget.clientWidth);
+  const angle = grabbed.yaw - ((e.clientX - grabbed.x) * 240) / distance;
+  setCamera({
+    yaw: ((((angle + 540) % 360) + 360) % 360) - 180,
+    pitch: clamp(grabbed.pitch + ((e.clientY - grabbed.y) * 180) / distance, -85, 85),
+  });
+};
+$('space').onlostpointercapture = () => {
+  grabbed = null;
+};
+$('space').addEventListener(
+  'wheel',
+  (e) => {
+    if (pending || !view3D()) return;
+    e.preventDefault();
+    setCamera({ zoom: clamp(number('zoom') * Math.exp(-e.deltaY * 0.002), 0.2, 4) });
+  },
+  { passive: false },
+);
+
 function view() {
+  $('space').hidden = !view3D();
+  if (view3D()) {
+    source.hidden = true;
+    return requestSpace();
+  }
+  nextView = null;
   const local = step === 1 && sourceReady && !video.image;
   source.hidden = !local;
   if (local) {
@@ -350,7 +502,8 @@ function go(next) {
   $('placement').hidden = true;
   $('natural').hidden = false;
   $('effectsTitle').textContent = 'Shape the trail';
-  $('effects').querySelector('details').hidden = false;
+  setSpatial(spatial, false);
+  $('savedSettings').hidden = false;
   resetExport();
   $('compare').hidden = step === 1;
   picker.hidden = !selecting();
@@ -883,6 +1036,7 @@ $('track').onclick = async () => {
     manual() ? 'Interpolating the outlines…' : 'Following the subject…',
   );
   if (!result) return;
+  revision++;
   review = { method, areas: result.areas, snapshot: JSON.stringify(data) };
   resetExport();
   go(3);
@@ -1138,9 +1292,12 @@ try {
   styleChanged(false);
 }
 $('saveStyle').onclick = () => {
-  const blob = new Blob([JSON.stringify({ version: 1, settings: settings() }, null, 2)], {
-    type: 'application/json',
-  });
+  const blob = new Blob(
+    [JSON.stringify({ version: 1, settings: settings(), camera: camera(), spatial }, null, 2)],
+    {
+      type: 'application/json',
+    },
+  );
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = 'time-trails-settings.json';
@@ -1157,6 +1314,13 @@ $('styleFile').onchange = async () => {
     const parsed = JSON.parse(await file.text());
     if (parsed.version !== 1) throw new Error('Unknown version');
     loadSettings(parsed.settings);
+    if (parsed.camera) {
+      for (const id of orbitFields)
+        if (Number.isFinite(parsed.camera[id])) $(id).value = parsed.camera[id];
+      $('backdrop').checked = parsed.camera.backdrop !== false;
+      $('path3D').checked = !!parsed.camera.path;
+    }
+    setSpatial(parsed.spatial !== false);
     error();
   } catch {
     error('Choose a settings JSON saved by Time Trails.');
@@ -1164,13 +1328,19 @@ $('styleFile').onchange = async () => {
 };
 const renderAudio = () => Number($('audio').checked && !(mixing() && layers[0].meta.image));
 $('export').onclick = async () => {
-  const result = mixing()
+  const result = spatial
     ? await post(
-        'mix-export',
-        { layers: sceneData(), audio: renderAudio() },
-        'Exporting layered scene…',
+        'space-movie',
+        { ...spaceData(), camera: camera(), audio: renderAudio() },
+        'Rendering motion in 3D…',
       )
-    : await post('export', settings(), 'Exporting MP4…');
+    : mixing()
+      ? await post(
+          'mix-export',
+          { layers: sceneData(), audio: renderAudio() },
+          'Exporting layered scene…',
+        )
+      : await post('export', settings(), 'Exporting MP4…');
   if (!result) return;
   $('download').href = bust(result.url);
   $('download').hidden = false;
@@ -1180,6 +1350,7 @@ $('export').onclick = async () => {
 $('blender').onclick = async () => {
   const job = mixing() ? { layers: sceneData() } : { settings: settings() };
   job.audio = renderAudio();
+  job.camera = camera();
   const result = await post('blender', job, 'Building Blender project…');
   if (!result) return;
   $('blenderDownload').href = bust(result.url);
@@ -1190,9 +1361,9 @@ $('blender').onclick = async () => {
 
 // The mix endpoint uses only immutable source IDs and the actual render
 // parameters. Display names, thumbnail URLs and local filenames stay here.
-const placementDefaults = { x: 0.5, y: 0.5, scale: 1, alpha: 1, flip: false, rotation: 0 };
+const placementDefaults = { x: 0.5, y: 0.5, z: 0, scale: 1, alpha: 1, flip: false, rotation: 0 };
 const timingDefaults = { start: 0, speed: 1, repeat: 'loop' };
-const placementSliders = ['scale', 'alpha', 'rotation', 'speed', 'layerStart'];
+const placementSliders = ['z', 'scale', 'alpha', 'rotation', 'speed', 'layerStart'];
 function sceneData() {
   return layers.map(({ meta, title, file, ...data }) => ({
     ...data,
@@ -1522,7 +1693,7 @@ function inspector() {
   pressed('trailTab', !placing);
   $('placement').hidden = !placing;
   $('trailControls').hidden = placing || !selected.meta.tracked;
-  $('effects').querySelector('details').hidden = $('trailControls').hidden;
+  $('savedSettings').hidden = $('trailControls').hidden;
   showCount();
 }
 $('placementTab').onclick = () => {
@@ -1557,6 +1728,7 @@ function readPlacement() {
   }
   $('repeat').value = selected.repeat;
   $('flip').checked = selected.flip;
+  $('zValue').textContent = Math.round((selected.z || 0) * 100) + '%';
   $('scaleValue').textContent = Math.round(selected.scale * 100) + '%';
   $('alphaValue').textContent = Math.round(selected.alpha * 100) + '%';
   $('rotationValue').textContent = selected.rotation + '°';
@@ -1580,7 +1752,7 @@ $('repeat').onchange = () => transform({ repeat: $('repeat').value });
 $('resetPosition').onclick = () => transform(placementDefaults);
 $('resetTiming').onclick = () => transform(timingDefaults);
 function positionGuide() {
-  const enabled = selected !== layers[0] && selected.visible && !original && !playing;
+  const enabled = !spatial && selected !== layers[0] && selected.visible && !original && !playing;
   $('moveLayer').hidden = !enabled;
   $('guides').hidden = !enabled;
   $('anchor').hidden = !showGuide;

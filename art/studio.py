@@ -7,6 +7,7 @@ import math
 import mimetypes
 from pathlib import Path
 import re
+from uuid import uuid4
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
@@ -15,7 +16,7 @@ from urllib.parse import urlsplit, parse_qsl
 import cv2
 import numpy as np
 
-from . import composite, layers
+from . import composite, layers, space
 from .extract import decode, probe
 from .track import masks
 from .resources import ROOT, exclusive
@@ -23,6 +24,12 @@ from .resources import ROOT, exclusive
 BASE = ROOT / "art"
 MAX_BYTES = 4 * 1024**3
 FILES = {"/": "studio.html", "/studio.css": "studio.css", "/studio.js": "studio.js"}
+FILES["/space.js"] = "space.js"
+THREE = ROOT / "node_modules/three/build"
+ENGINE = {
+    "/three.js": THREE / "three.module.js",
+    "/three.core.js": THREE / "three.core.js",
+}
 cv2.setNumThreads(2)
 
 
@@ -81,6 +88,7 @@ def marked(im, m):
 class Desk:
     def __init__(self, folder):
         self.folder = folder
+        self.revision = uuid4().hex
         self.store = layers.Store(folder)
         self.downloads = {}
         self.lock = Lock()
@@ -265,6 +273,7 @@ class Desk:
                 if (Path(staging) / "old").exists():
                     (Path(staging) / "old").rename(dest)
                 raise
+            self.revision = uuid4().hex
             self.job = dest
             self.clip = meta
             return meta
@@ -274,7 +283,43 @@ class Desk:
             raise ValueError("Choose a frame inside the clip.")
         return self.job / "frames" / f"{i}.jpg"
 
-    def request(self, route, data):
+    def asset(self, key, index, kind):
+        """Serve only a registered take or the tracked revision of the current clip."""
+        if key == self.revision and self.job and self.clip:
+            folder, meta = self.job, self.clip
+        elif key in self.store.takes:
+            folder, meta = self.store.root / key, self.store.takes[key]
+        else:
+            raise ValueError("The selected take has changed. Refresh the 3D view.")
+        if not 0 <= index < meta["count"]:
+            raise ValueError("Frame outside the selected clip.")
+        if kind in ("shot", "clean"):
+            return space.backdrop(folder, index, kind == "clean"), "image/jpeg"
+        if kind == "line":
+            points = []
+            for i in range(meta["count"]):
+                m = composite._read(folder / "masks" / f"{i}.png", 0)
+                x, y, w, h = cv2.boundingRect((m >= 78).astype(np.uint8))
+                points.append([x + w / 2, y + h / 2] if w * h else None)
+            return json.dumps(points).encode(), "application/json"
+        quality = (160, 1280) if kind == "mesh" else (100, 512)
+        return (
+            space.packet(space.pose(folder, index, *quality)),
+            "application/octet-stream",
+        )
+
+    def request(self, route, data, port=0):
+        if route in ("/api/space", "/api/space-movie"):
+            spec, movie = space.prepare(
+                self.store, data, style, self.job, self.revision
+            )
+            if route == "/api/space":
+                return spec
+            from .space_movie import render
+
+            return self.deliver(
+                render(port, spec, movie, data.get("audio", 1), self.report)
+            )
         if route == "/api/background":
             return self.store.background(data["id"])
         if route == "/api/blender":
@@ -320,6 +365,7 @@ class Desk:
                 if dest.exists():
                     dest.rename(Path(temp) / "last")
                 fresh.rename(dest)
+                self.revision = uuid4().hex
             return {"areas": areas}
         if route == "/api/export":
             if not (self.job / "masks").is_dir():
@@ -434,6 +480,13 @@ def server(folder, port=0):
             url = urlsplit(self.path)
             path = url.path
             try:
+                if path in ENGINE:
+                    return self.respond(ENGINE[path].read_bytes(), "text/javascript")
+                if path == "/space-stage":
+                    return self.respond(
+                        b"<!doctype html><title>Time Trails</title><canvas></canvas>",
+                        "text/html",
+                    )
                 if path in FILES:
                     f = BASE / FILES[path]
                     return self.respond(f.read_bytes(), mimetypes.guess_type(f)[0])
@@ -449,6 +502,13 @@ def server(folder, port=0):
                     )
                 args = dict(parse_qsl(url.query))
                 with desk.readers:
+                    asset = re.fullmatch(
+                        r"/space/([0-9a-f]{32})/([0-9]{1,4})[.](proxy|mesh|shot|clean|line)",
+                        path,
+                    )
+                    if asset:
+                        key, index, kind = asset.groups()
+                        return self.respond(*desk.asset(key, int(index), kind))
                     thumb = re.fullmatch(r"/layer/([0-9a-f]{32})\.jpg", path)
                     if thumb:
                         return self.respond(desk.store.thumb(thumb[1]), "image/jpeg")
@@ -502,8 +562,11 @@ def server(folder, port=0):
                     data = json.loads(self.rfile.read(length))
                     if not isinstance(data, dict):
                         raise ValueError("Invalid request data.")
-                    with exclusive():
+                    if route == "/api/space":
                         result = desk.request(route, data)
+                    else:
+                        with exclusive():
+                            result = desk.request(route, data, self.server.server_port)
                 desk.report("Ready", 1)
                 return self.respond(result)
             except Exception as exc:

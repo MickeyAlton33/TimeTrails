@@ -158,8 +158,8 @@ class Cutout:
 
 class Mix:
     def __init__(self, store, layers, style):
-        if not isinstance(layers, list) or not 1 <= len(layers) <= 9:
-            raise ValueError("Use one background and up to eight objects.")
+        if not isinstance(layers, list) or not 1 <= len(layers) <= 13:
+            raise ValueError("Use one background and up to twelve objects.")
         self.objects = []
         for i, params in enumerate(layers):
             if not isinstance(params, dict):
