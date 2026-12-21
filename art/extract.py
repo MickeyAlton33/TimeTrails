@@ -49,7 +49,7 @@ def probe(path):
     return w, h, duration, num / max(den, 1), video
 
 
-def decode(path, start, seconds, count, size, temp):
+def decode(path, start, seconds, count, size, temp, *, studio=False):
     w, h, duration, fps, video = probe(path)
     if seconds is None:
         seconds = min(12, duration - start)
@@ -61,26 +61,28 @@ def decode(path, start, seconds, count, size, temp):
         and seconds >= 0.24
     ):
         raise ValueError("Choose at least a quarter second inside the movie.")
-    if not 4 <= count <= 180 or not 256 <= size <= 1600:
+    if studio and (count > 300 or size > 1920):
+        raise ValueError("Choose a shorter video segment.")
+    if not studio and (not 4 <= count <= 180 or not 256 <= size <= 1600):
         raise ValueError("Use 4–180 frames and a long edge from 256 to 1600.")
     if fps > 0:
         count = min(count, max(4, math.floor(fps * seconds + 0.00001)))
-    scale = min(1, size / max(w, h), math.sqrt(151_000_000 / (w * h * count)))
+    scale = min(1, size / max(w, h))
+    if not studio:
+        scale = min(scale, math.sqrt(151_000_000 / (w * h * count)))
     W, H = [max(2, 2 * round(d * scale / 2)) for d in (w, h)]
     filters = [f"fps={count/seconds:.9f}:round=near"]
     transfer = video.get("color_transfer", "")
     if transfer in ("arib-std-b67", "smpte2084"):
         from .hdr import make_lut
-        import os
 
-        prior = Path.cwd()
-        try:
-            os.chdir(temp)
-            filters.append(
-                make_lut(transfer == "smpte2084", video.get("color_range") == "pc")
+        filters.append(
+            make_lut(
+                transfer == "smpte2084",
+                video.get("color_range") == "pc",
+                temp / "display.cube",
             )
-        finally:
-            os.chdir(prior)
+        )
     filters.append(f"scale={W}:{H}:flags=lanczos,setsar=1")
     subprocess.run(
         [

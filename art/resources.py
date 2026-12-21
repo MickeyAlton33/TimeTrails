@@ -38,6 +38,20 @@ def ensure_room(path=HOME):
             raise RuntimeError("Under 2 GiB of disk space left. Stopping this export.")
         if info["level"] <= 1:
             return info
+        # On a Mac, transient warning pressure can persist after a large render
+        # finishes. Use the OS estimate of reclaimable memory as a second check.
+        if (
+            info["level"] == 2
+            and sys.platform == "darwin"
+            and shutil.which("memory_pressure")
+        ):
+            sample = subprocess.run(
+                ["memory_pressure", "-Q"], capture_output=True, text=True
+            )
+            match = re.search(r"(\d+)%", sample.stdout)
+            if match and int(match.group(1)) >= 35:
+                time.sleep(0.35)
+                return info
         if n == 0:
             print("Waiting for memory pressure to return to normal.", flush=True)
         time.sleep(4)
@@ -51,7 +65,7 @@ def exclusive():
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise SystemExit("Another Time Trails operation is in progress.")
+            raise RuntimeError("Another Time Trails operation is in progress.")
         info = ensure_room()
         print("Resource check", info, flush=True)
         yield

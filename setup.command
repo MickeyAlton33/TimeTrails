@@ -11,6 +11,9 @@ for tool in uv node npm ffmpeg ffprobe; do
 done
 if [[ ! -x .venv/bin/python ]]; then uv venv --python 3.12 .venv; fi
 uv pip install --python .venv/bin/python -r requirements.txt
+if [[ "${TIME_TRAILS_MANUAL:-0}" != 1 ]]; then
+  .venv/bin/python -m art.weights || echo "Click mode needs model files. You can use Outline now and retry setup later."
+fi
 npm ci --ignore-scripts --no-audit --no-fund
 if [[ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]]; then
   echo "Install Google Chrome to enable film exports."

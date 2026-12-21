@@ -62,6 +62,9 @@ def main():
     prep.add_argument(
         "--role", choices=("sequence", "portrait", "crossing"), default="sequence"
     )
+    studio = sub.add_parser("studio", help="open the local video object editor")
+    studio.add_argument("--open", action="store_true")
+    studio.add_argument("--port", type=int, default=0)
     view = sub.add_parser("serve", help="start the local player")
     view.add_argument("--open", action="store_true")
     view.add_argument("--film", action="store_true")
@@ -79,6 +82,31 @@ def main():
     os.environ["TIME_TRAILS_PROJECT"] = args.project
     from art.resources import ROOT, HOME
 
+    if args.command == "studio":
+        if not 0 <= args.port <= 65535:
+            arg.error("Use a valid port.")
+        from tempfile import TemporaryDirectory
+        from art.studio import server
+        import signal
+
+        signal.signal(signal.SIGTERM, lambda *args: sys.exit(0))
+        sessions = ROOT / "runs" / "editor"
+        sessions.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=sessions) as scratch, server(
+            Path(scratch), args.port
+        ) as app:
+            url = f"http://127.0.0.1:{app.server_port}/"
+            print(url, " Press Control+C to close your editing session.", flush=True)
+            if args.open:
+                if (
+                    sys.platform == "darwin"
+                    and Path("/Applications/Google Chrome.app").is_dir()
+                ):
+                    subprocess.Popen(["open", "-a", "Google Chrome", url])
+                else:
+                    webbrowser.open(url)
+            app.serve_forever()
+        return
     if args.command == "prepare":
         from art.extract import prepare
 

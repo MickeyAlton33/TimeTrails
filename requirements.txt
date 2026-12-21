@@ -1,3 +1,7 @@
 numpy==2.5.5
 opencv-python-headless==5.1.0.95
 scipy==1.18.1
+torch==2.16.0
+torchvision==0.29.2
+transformers==5.13.1
+pillow==13.0.0

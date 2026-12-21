@@ -1,7 +1,7 @@
 import numpy as np
 
 
-def make_lut(pq=False, full_range=False):
+def make_lut(pq=False, full_range=False, destination="display.cube"):
     # Inverse BT.2100 HLG OETF, BT.2020 to sRGB primaries, highlight knee to display white
     a = 0.17883277
     b = 1 - 4 * a
@@ -37,7 +37,7 @@ def make_lut(pq=False, full_range=False):
     w = np.minimum(1, (1 - tone) / np.maximum(mx - tone, 1e-7))
     lin = np.clip(tone[:, None] + (col - tone[:, None]) * w[:, None], 0, 1)
     np.savetxt(
-        "display.cube",
+        destination,
         np.where(lin < 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055),
         fmt="%.7f",
         header="LUT_3D_SIZE 49",
