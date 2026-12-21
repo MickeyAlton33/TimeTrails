@@ -50,6 +50,16 @@
         <path d="M8 5v14m8 0V5" stroke-width="4" />
       </symbol>
       <symbol id="closeIcon" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5" /></symbol>
+      <symbol id="layersIcon" viewBox="0 0 24 24">
+        <path d="m2 8 10-5 10 5-10 5ZM2 12l10 5 10-5M2 16l10 5 10-5" />
+      </symbol>
+      <symbol id="copyIcon" viewBox="0 0 24 24">
+        <rect x="8" y="8" width="12" height="13" rx="2" />
+        <path d="M5 16H4V3h12v2" />
+      </symbol>
+      <symbol id="hiddenIcon" viewBox="0 0 24 24">
+        <path d="m3 3 18 18M8 6q7-4 14 6l-3 4M4 8l-2 4q7 10 14 6M9 11a3 3 0 0 0 4 4" />
+      </symbol>
     </svg>
     <header>
       <div class="brand">
@@ -66,26 +76,38 @@
         <button data-go="1" aria-current="step"><b>1</b>Clip</button><i></i>
         <button data-go="2" disabled><b>2</b>Select</button><i></i>
         <button data-go="3" disabled><b>3</b>Review</button><i></i>
-        <button data-go="4" disabled><b>4</b>Trails</button>
+        <button data-go="4" disabled><b>4</b>Trails</button><i></i>
+        <button data-go="5" disabled><b>5</b>Layers</button>
       </nav>
       <span id="privacy"
         ><svg><use href="#localIcon" /></svg>On this Mac</span
       >
       <button id="replace" class="frame" hidden>
-        <svg><use href="#openIcon" /></svg>New video
+        <svg><use href="#openIcon" /></svg>New file
       </button>
     </header>
-    <input type="file" id="file" accept="video/*,.mov,.mp4,.m4v,.mkv,.avi,.webm" hidden />
+    <input
+      type="file"
+      id="file"
+      accept="video/*,.mov,.mp4,.m4v,.mkv,.avi,.webm,image/*,.jpg,.jpeg,.png,.webp,.heic,.heif,.avif,.tiff"
+      hidden
+    />
+    <input
+      type="file"
+      id="backgroundFile"
+      accept="video/*,.mov,.mp4,.m4v,.mkv,.avi,.webm,image/*,.jpg,.jpeg,.png,.webp,.heic,.heif,.avif,.tiff"
+      hidden
+    />
     <main>
       <section id="import" aria-labelledby="welcome">
         <svg id="study" viewBox="0 0 880 266" aria-hidden="true"></svg>
         <div>
-          <h1 id="welcome">Drop a video here</h1>
-          <p>Follow a moving subject and leave its earlier poses in the scene.</p>
+          <h1 id="welcome">Drop a video or image</h1>
+          <p>Trace a moving subject over the first video, or choose another background.</p>
           <button id="choose" class="primary">
-            <svg><use href="#openIcon" /></svg>Choose video
+            <svg><use href="#openIcon" /></svg>Choose video or image
           </button>
-          <p class="fine">Up to 4 GB per video. Edited locally on your Mac.</p>
+          <p class="fine">Up to 4 GB per file. Edited locally on your Mac.</p>
         </div>
       </section>
       <section id="editor" hidden>
@@ -93,12 +115,24 @@
           <div class="meta">
             <strong id="filename"></strong><span id="dimensions"></span>
             <button
+              id="changeBackground"
+              class="frame"
+              aria-haspopup="dialog"
+              aria-controls="backgroundChooser"
+              hidden
+            >
+              <svg><use href="#layersIcon" /></svg>Change background
+            </button>
+            <button id="guides" aria-pressed="true" hidden title="Show the placement guide">
+              <svg><use href="#trackIcon" /></svg>Guide
+            </button>
+            <button
               id="compare"
               aria-pressed="false"
               hidden
               title="Switch between the original and the edited frame"
             >
-              <svg><use href="#eyeIcon" /></svg>Original
+              <svg><use href="#eyeIcon" /></svg><span>Original</span>
             </button>
           </div>
           <div id="well">
@@ -115,6 +149,13 @@
                 hidden
               >
                 <span id="aim"></span>
+              </button>
+              <button
+                id="moveLayer"
+                aria-label="Move the selected layer. Drag or use the arrow keys."
+                hidden
+              >
+                <span id="anchor" aria-hidden="true"></span>
               </button>
             </div>
             <span id="loading" hidden>Loading frame…</span>
@@ -150,9 +191,9 @@
 
         <aside aria-label="Edit video">
           <section id="trim">
-            <h2>Choose a clip</h2>
-            <p>Set the start and length of the movement you want to follow.</p>
-            <div class="row">
+            <h2 id="trimTitle">Choose a clip</h2>
+            <p id="trimGuide">Set the start and length of the movement you want to follow.</p>
+            <div class="row" id="startRow">
               <label for="start">Start</label>
               <div class="seconds">
                 <input type="number" id="start" value="0" min="0" step=".01" /><span>s</span>
@@ -169,7 +210,7 @@
             />
             <button id="useTime" class="text">Use current frame as start</button>
             <div class="row">
-              <label for="seconds">Length</label>
+              <label id="lengthLabel" for="seconds">Length</label>
               <div class="seconds">
                 <input type="number" id="seconds" min=".5" max="12" step=".01" value="5" /><span
                   >s</span
@@ -186,7 +227,11 @@
               value="5"
             />
             <p id="duration" class="fine"></p>
-            <div class="actions"><button id="prepare" class="primary">Prepare frames</button></div>
+            <div class="actions">
+              <button id="prepare" class="primary">Prepare frames</button>
+              <button id="useBackground" class="frame">Use as background</button>
+              <button id="backToScene" class="text" hidden>Return to layers</button>
+            </div>
           </section>
 
           <section id="select" hidden>
@@ -221,94 +266,178 @@
                 <svg><use href="#trackIcon" /></svg><span>Track object</span>
               </button>
               <button id="continue" class="primary" hidden>Style the trail</button>
+              <button id="useSelection" class="frame">Use as background</button>
             </div>
           </section>
 
           <section id="effects" hidden>
-            <h2>Shape the trail</h2>
-            <p id="available"></p>
-            <div class="row">
-              <label for="count">Trail count</label><output id="countValue" for="count"></output>
-            </div>
-            <input type="range" id="count" min="1" max="48" step="1" value="7" />
-            <div class="row">
-              <label for="spacing">Spacing</label><output id="spacingValue" for="spacing"></output>
-            </div>
-            <input type="range" id="spacing" min="1" max="48" step="1" value="3" />
-            <div class="row">
-              <label for="opacity">Opacity</label><output id="opacityValue" for="opacity"></output>
-            </div>
-            <input type="range" id="opacity" min=".05" max="1" step=".01" value=".6" />
-            <div class="row">
-              <label for="fade">Fade older poses</label><output id="fadeValue" for="fade"></output>
-            </div>
-            <input
-              type="range"
-              id="fade"
-              min="0"
-              max="3"
-              step=".05"
-              value=".8"
-              title="At zero all poses have equal intensity. Raise to fade the oldest poses."
-            />
-            <div class="row">
-              <label for="color">Trail color</label>
-              <select id="color">
-                <option value="natural">Natural</option>
-                <option value="warm">Warm</option>
-                <option value="cool">Cool</option>
-                <option value="mono">Monochrome</option>
-                <option value="spectrum">Spectrum</option>
-                <option value="gradient">Custom gradient</option>
-              </select>
-            </div>
-            <div id="customColors" hidden>
-              <label>Nearest<input id="nearColor" type="color" value="#ff963e" /></label>
-              <div id="gradientStrip" aria-hidden="true"></div>
-              <label>Oldest<input id="farColor" type="color" value="#42bcff" /></label>
-            </div>
-            <div id="colorMix" hidden>
-              <div class="row">
-                <label for="mix">Color mix</label><output id="mixValue" for="mix"></output>
+            <h2 id="effectsTitle">Shape the trail</h2>
+            <div id="layerTools" hidden>
+              <p id="layerSource" class="fine"></p>
+              <div class="switch" id="layerTabs" role="group" aria-label="Layer inspector">
+                <button id="placementTab" aria-pressed="true">Placement</button>
+                <button id="trailTab" aria-pressed="false">Trails</button>
               </div>
-              <input type="range" id="mix" min="0" max="1" step=".05" value=".75" />
+              <label class="toggle" id="trailToggle"
+                ><input id="trails" type="checkbox" />Show trails</label
+              >
+              <p id="backgroundHint" hidden>
+                This clip sets the scene size and running time. Add an object from another video, or
+                select a subject in this clip.
+              </p>
             </div>
             <button
-              id="advancedToggle"
+              id="natural"
               class="frame"
-              aria-controls="advanced"
-              aria-expanded="false"
+              title="Keep the trail in original colors without blur, glow or special blending"
             >
-              Blend, shape &amp; blur<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+              <svg><use href="#layersIcon" /></svg>Natural trails
             </button>
-            <div id="advanced" hidden>
+            <div id="layerPlacement">
+              <div id="placement" hidden>
+                <div class="row">
+                  <h3>Position</h3>
+                  <button id="resetPosition" class="text">Reset</button>
+                </div>
+                <p class="fine">Drag in the preview to place the selected object.</p>
+                <div class="coordinates">
+                  <label for="x">X</label>
+                  <div class="seconds">
+                    <input id="x" type="number" min="-100" max="200" step=".1" /><span>%</span>
+                  </div>
+                  <label for="y">Y</label>
+                  <div class="seconds">
+                    <input id="y" type="number" min="-100" max="200" step=".1" /><span>%</span>
+                  </div>
+                </div>
+                <div class="row">
+                  <label for="scale">Scale</label><output for="scale" id="scaleValue"></output>
+                </div>
+                <input id="scale" type="range" min=".05" max="5" step=".01" />
+                <div class="row">
+                  <label for="rotation">Rotation</label
+                  ><output for="rotation" id="rotationValue"></output>
+                </div>
+                <input id="rotation" type="range" min="-180" max="180" step="1" />
+                <div class="row">
+                  <label for="alpha">Layer opacity</label
+                  ><output for="alpha" id="alphaValue"></output>
+                </div>
+                <input id="alpha" type="range" min="0" max="1" step=".01" />
+                <label class="toggle"><input id="flip" type="checkbox" />Flip horizontally</label>
+                <div class="row timing">
+                  <h3>Timing</h3>
+                  <button id="resetTiming" class="text">Reset</button>
+                </div>
+                <div class="row">
+                  <label for="layerStart">Start offset</label
+                  ><output for="layerStart" id="layerStartValue"></output>
+                </div>
+                <input id="layerStart" type="range" min="-12" max="12" step=".01" />
+                <div class="row">
+                  <label for="speed">Speed</label><output for="speed" id="speedValue"></output>
+                </div>
+                <input id="speed" type="range" min=".25" max="4" step=".05" />
+                <div class="row">
+                  <label for="repeat">Playback</label>
+                  <select id="repeat">
+                    <option value="loop">Loop</option>
+                    <option value="once">Play once</option>
+                    <option value="hold">Hold last frame</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div id="trailControls">
+              <p id="available"></p>
               <div class="row">
-                <label for="blend">Blend mode</label>
-                <select id="blend">
-                  <option value="normal">Normal</option>
-                  <option value="screen">Screen</option>
-                  <option value="add">Add</option>
-                  <option value="lighten">Lighten</option>
+                <label for="count">Trail count</label><output id="countValue" for="count"></output>
+              </div>
+              <input type="range" id="count" min="0" max="48" step="1" value="7" />
+              <div class="row">
+                <label for="spacing">Spacing</label
+                ><output id="spacingValue" for="spacing"></output>
+              </div>
+              <input type="range" id="spacing" min="1" max="48" step="1" value="3" />
+              <div class="row">
+                <label for="opacity">Opacity</label
+                ><output id="opacityValue" for="opacity"></output>
+              </div>
+              <input type="range" id="opacity" min=".05" max="1" step=".01" value=".6" />
+              <div class="row">
+                <label for="fade">Fade older poses</label
+                ><output id="fadeValue" for="fade"></output>
+              </div>
+              <input
+                type="range"
+                id="fade"
+                min="0"
+                max="3"
+                step=".05"
+                value=".8"
+                title="At zero all poses have equal intensity. Raise to fade the oldest poses."
+              />
+              <div class="row">
+                <label for="color">Trail color</label>
+                <select id="color">
+                  <option value="natural">Original colors</option>
+                  <option value="warm">Warm</option>
+                  <option value="cool">Cool</option>
+                  <option value="mono">Monochrome</option>
+                  <option value="spectrum">Spectrum</option>
+                  <option value="gradient">Custom gradient</option>
                 </select>
               </div>
-              <div class="row">
-                <label for="shape">Shape</label>
-                <select id="shape">
-                  <option value="solid">Solid</option>
-                  <option value="outline">Outline</option>
-                  <option value="glow">Glow</option>
-                </select>
+              <div id="customColors" hidden>
+                <label>Nearest<input id="nearColor" type="color" value="#ff963e" /></label>
+                <div id="gradientStrip" aria-hidden="true"></div>
+                <label>Oldest<input id="farColor" type="color" value="#42bcff" /></label>
               </div>
-              <div class="row">
-                <label for="blur">Blur</label><output id="blurValue" for="blur"></output>
+              <div id="colorMix" hidden>
+                <div class="row">
+                  <label for="mix">Color mix</label><output id="mixValue" for="mix"></output>
+                </div>
+                <input type="range" id="mix" min="0" max="1" step=".05" value=".75" />
               </div>
-              <input type="range" id="blur" min="0" max="12" step=".5" value="0" />
+              <button
+                id="advancedToggle"
+                class="frame"
+                aria-controls="advanced"
+                aria-expanded="false"
+              >
+                Blend, shape &amp; blur<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+              </button>
+              <div id="advanced" hidden>
+                <div class="row">
+                  <label for="blend">Blend mode</label>
+                  <select id="blend">
+                    <option value="normal">Normal</option>
+                    <option value="screen">Screen</option>
+                    <option value="add">Add</option>
+                    <option value="lighten">Lighten</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <label for="shape">Shape</label>
+                  <select id="shape">
+                    <option value="solid">Solid</option>
+                    <option value="outline">Outline</option>
+                    <option value="glow">Glow</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <label for="blur">Blur</label><output id="blurValue" for="blur"></output>
+                </div>
+                <input type="range" id="blur" min="0" max="12" step=".5" value="0" />
+              </div>
+              <label class="toggle"
+                ><input id="stabilize" type="checkbox" />Stabilize camera motion</label
+              >
             </div>
             <label class="toggle"
-              ><input id="stabilize" type="checkbox" />Stabilize camera motion</label
-            >
-            <label class="toggle"
-              ><input id="audio" type="checkbox" checked />Keep original audio in export</label
+              ><input id="audio" type="checkbox" checked /><span id="audioText"
+                >Keep original audio in export</span
+              ></label
             >
             <details>
               <summary>Reusable workflow</summary>
@@ -322,12 +451,25 @@
               </div>
             </details>
             <div class="actions">
-              <button id="export" class="primary">
-                <svg><use href="#downloadIcon" /></svg>Export MP4
+              <button id="addToScene" class="frame">
+                <svg><use href="#layersIcon" /></svg><span>Use as background</span>
               </button>
-              <a id="download" class="primary" hidden download
-                ><svg><use href="#downloadIcon" /></svg>Save MP4</a
-              >
+              <div id="deliverables">
+                <button id="export" class="primary">
+                  <svg><use href="#downloadIcon" /></svg>Export MP4
+                </button>
+                <a id="download" class="primary" hidden download
+                  ><svg><use href="#downloadIcon" /></svg>Save MP4</a
+                >
+                <button
+                  id="blender"
+                  class="frame"
+                  title="Editable cutouts, trails and a reference render"
+                >
+                  Blender project
+                </button>
+                <a id="blenderDownload" class="frame" hidden download>Save Blender ZIP</a>
+              </div>
             </div>
           </section>
         </aside>
@@ -342,13 +484,75 @@
           </div>
           <div id="grid"></div>
         </section>
+        <section id="mixer" aria-labelledby="stackTitle" hidden>
+          <div id="stackMenu">
+            <h3 id="stackTitle">Layers</h3>
+            <button id="addObject" class="frame" title="Choose a video for a new object">
+              <svg><use href="#plusIcon" /></svg>Add object
+            </button>
+            <button id="fromMask" class="text" title="Use the current mask as a new object">
+              Use current mask
+            </button>
+            <button
+              id="selectAnother"
+              class="text"
+              title="Make another selection in the current clip"
+            >
+              Select another
+            </button>
+            <label id="bypassLabel" class="toggle"
+              ><input id="bypass" type="checkbox" />Bypass trails</label
+            >
+            <div id="layerActions">
+              <button id="layerUp" title="Move layer forward" aria-label="Move layer forward">
+                <svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7" /></svg>
+              </button>
+              <button id="layerDown" title="Move layer back" aria-label="Move layer back">
+                <svg viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7" /></svg>
+              </button>
+              <button
+                id="duplicate"
+                title="Duplicate selected object"
+                aria-label="Duplicate selected object"
+              >
+                <svg><use href="#copyIcon" /></svg>
+              </button>
+              <button
+                id="removeLayer"
+                title="Remove selected object"
+                aria-label="Remove selected object"
+              >
+                <svg viewBox="0 0 24 24">
+                  <path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div id="layerRows" aria-label="Scene layers, front to back"></div>
+        </section>
       </section>
     </main>
-    <div id="drop" hidden>Drop to open this video</div>
+    <dialog id="backgroundChooser" aria-labelledby="chooserTitle">
+      <div class="chooserHeading">
+        <h2 id="chooserTitle">Background</h2>
+        <button id="closeChooser" aria-label="Close background chooser">
+          <svg><use href="#closeIcon" /></svg>
+        </button>
+      </div>
+      <p>
+        The first video plays behind your objects by default. Changing the background keeps all
+        object layers.
+      </p>
+      <div id="backgroundSources"></div>
+      <button id="chooseBackground" class="primary">
+        <svg><use href="#openIcon" /></svg>Choose video or image
+      </button>
+    </dialog>
+    <div id="drop" hidden>Drop to open this file</div>
     <div id="busy" hidden>
       <div role="status">
         <span id="job"></span><output id="percent"></output>
-        <progress max="1" aria-label="Processing video"></progress>
+        <progress max="1" aria-label="Processing media"></progress>
         <p class="fine">Processing on your Mac</p>
       </div>
     </div>

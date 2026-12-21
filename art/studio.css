@@ -255,8 +255,7 @@ main {
   align-items: center;
   justify-content: center;
   padding: 28px 20px 5vh;
-  background:
-    radial-gradient(ellipse 44% 44% at 67% 32%, #a9623722, transparent),
+  background: radial-gradient(ellipse 44% 44% at 67% 32%, #a9623722, transparent),
     radial-gradient(ellipse 64% 45% at 32% 27%, #277e821f, transparent),
     linear-gradient(#151d21, #101619);
 }
@@ -284,7 +283,7 @@ main {
   pointer-events: none;
 }
 #import h1 {
-  font: 400 clamp(40px, 5vw, 78px)/1.04 var(--display);
+  font: 400 clamp(40px, 5vw, 78px) / 1.04 var(--display);
   margin: clamp(16px, 3vh, 34px) auto 14px;
 }
 #import h1 + p {
@@ -1089,5 +1088,484 @@ input[type='color']::-webkit-color-swatch {
   }
   #effects :is(input, button, select, #advanced) {
     scroll-margin-top: 53dvh;
+  }
+}
+
+/* Keep the positioning guide in the editor, outside every exported image. */
+#moveLayer {
+  min-height: 0;
+  padding: 0;
+  cursor: grab;
+  background: transparent;
+  touch-action: none;
+  border-radius: 0;
+}
+#moveLayer:active {
+  cursor: grabbing;
+}
+#moveLayer:focus-visible {
+  outline-offset: -2px;
+}
+#anchor {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--mint);
+  border: 1.5px solid;
+  background: #09131466;
+  pointer-events: none;
+  box-shadow: 0 0 0 1px #0913148c;
+}
+#anchor::before,
+#anchor::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: currentColor;
+  width: 34px;
+  height: 1px;
+  transform: translate(-50%, -50%);
+}
+#anchor::after {
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+#guides {
+  margin-left: auto;
+  min-height: 31px;
+  padding: 0 8px;
+}
+#guides[aria-pressed='true'] {
+  color: var(--mint);
+}
+#guides:not([hidden]) + #compare {
+  margin-left: 0;
+}
+#effectsTitle {
+  overflow-wrap: anywhere;
+}
+#trailControls {
+  display: flex;
+  flex-direction: column;
+}
+#natural {
+  padding: 8px;
+  color: var(--paper);
+  margin: 4px 0 12px;
+  font-size: 13px;
+}
+#natural[aria-pressed='true'] {
+  border-color: #45736d;
+  color: var(--mint);
+  background: #233733;
+}
+#layerSource {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  margin-top: -5px;
+}
+#layerTabs {
+  margin-top: 15px;
+}
+#trailToggle {
+  margin-bottom: 10px;
+}
+#backgroundHint {
+  margin: 22px 0;
+}
+#placement .row {
+  margin-top: 8px;
+}
+#placement .timing {
+  margin: 18px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--line);
+}
+#effects .coordinates {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+}
+.coordinates input[type='number'] {
+  width: 100%;
+  min-width: 0;
+}
+#useSelection,
+#useBackground,
+#addToScene {
+  min-height: 38px;
+}
+#effects .actions {
+  gap: 6px;
+}
+#deliverables {
+  display: grid;
+  grid-template-columns: 1fr 1.07fr;
+  gap: 7px;
+}
+#deliverables :is(button, a) {
+  font-size: 13px;
+  min-height: 44px;
+  padding: 0 5px;
+  gap: 5px;
+  line-height: 1.15;
+  text-align: center;
+}
+#effects :is(details, #advanced) {
+  scroll-margin-bottom: 135px;
+}
+
+/* A time bar for each source. Earlier array entries sit lower in the stack. */
+#mixer {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  padding-top: 13px;
+}
+#stackMenu,
+#layerActions,
+.layerRow {
+  display: flex;
+  align-items: center;
+}
+#stackMenu {
+  row-gap: 6px;
+  column-gap: clamp(5px, 0.8vw, 14px);
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+#stackTitle {
+  white-space: nowrap;
+}
+#stackMenu #addObject {
+  color: var(--mint);
+}
+#bypassLabel {
+  gap: 6px;
+  color: var(--muted);
+}
+#bypassLabel:has(:checked) {
+  color: var(--peach);
+}
+#layerActions {
+  margin-left: auto;
+}
+#layerActions button,
+.visibility {
+  width: 32px;
+  padding: 0;
+  color: var(--muted);
+}
+#layerActions #removeLayer:not(:disabled):hover {
+  color: var(--peach);
+}
+#layerRows {
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.layerRow {
+  margin-bottom: 5px;
+  background: var(--panel);
+  border-radius: 7px;
+  padding-left: 4px;
+  border: 1px solid transparent;
+}
+.layerRow.selected {
+  background: #213330;
+  border-color: #45736d;
+}
+.layerRow.muted .layerPick {
+  opacity: 0.58;
+}
+.layerRow .layerPick {
+  display: grid;
+  grid-template-columns: 50px clamp(105px, 11vw, 180px) minmax(50px, 1fr) 56px;
+  gap: 12px;
+  text-align: left;
+  min-height: 52px;
+  min-width: 0;
+  flex: 1;
+  padding: 4px 12px 4px 5px;
+  font-size: 13px;
+}
+.layerPick img {
+  width: 50px;
+  height: 36px;
+  object-fit: contain;
+  background: var(--glass);
+  border-radius: 4px;
+}
+.layerPick .layerName {
+  font-weight: 560;
+  overflow: hidden;
+}
+.layerName small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.layerTime {
+  position: relative;
+  display: block;
+  height: 19px;
+  margin: 0 8px;
+  background: #090d104d;
+  border-radius: 3px;
+}
+.layerTime i {
+  position: absolute;
+  height: 100%;
+  border-radius: 3px;
+  opacity: 0.67;
+}
+.selected .layerTime i {
+  opacity: 1;
+}
+.layerTime::before,
+.layerTime::after {
+  position: absolute;
+  content: '';
+  pointer-events: none;
+  z-index: 1;
+}
+.layerTime::before {
+  inset: 0;
+  background: repeating-linear-gradient(90deg, #0a11152e 0 1px, transparent 1px 5%);
+}
+.layerTime::after {
+  left: var(--cursor);
+  top: -6px;
+  bottom: -6px;
+  width: 2px;
+  background: var(--paper);
+  box-shadow: 0 0 3px #080e10a6;
+}
+.layerDuration {
+  text-align: right;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+.layerPick:focus-visible,
+.visibility:focus-visible {
+  outline-offset: -2px;
+}
+@media (max-width: 1120px) and (min-width: 801px) {
+  nav {
+    gap: 0;
+  }
+  nav i {
+    width: 10px;
+  }
+  nav button {
+    padding: 0 5px;
+    font-size: 13px;
+  }
+  #editor.mixing {
+    grid-template-rows: minmax(0, 1fr) clamp(215px, 29vh, 295px);
+  }
+  #layerActions {
+    gap: 0;
+  }
+}
+@media (max-width: 900px) and (min-width: 801px) {
+  nav button {
+    gap: 5px;
+    padding: 0 3px;
+  }
+  nav i {
+    width: 5px;
+  }
+  .brand {
+    font-size: 18px;
+  }
+}
+@media (max-width: 800px) {
+  #mixer {
+    order: 2;
+    padding-top: 0;
+    grid-template-rows: auto minmax(0, auto);
+  }
+  #layerRows {
+    max-height: 184px;
+  }
+  #stackMenu {
+    column-gap: 8px;
+    row-gap: 0;
+  }
+  .layerRow .layerPick {
+    grid-template-columns: 38px minmax(78px, 110px) minmax(34px, 1fr) 45px;
+    gap: 6px;
+    padding-right: 8px;
+  }
+  .layerPick img {
+    width: 38px;
+  }
+  #layerActions button {
+    width: 30px;
+  }
+  body[data-step='5'] .meta {
+    gap: 6px;
+  }
+}
+@media (max-width: 800px) and (min-height: 680px) {
+  body[data-step='5'] #monitor {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    box-shadow: 0 6px 10px var(--room);
+  }
+}
+@media (max-width: 560px) {
+  nav button {
+    font-size: 12px;
+    padding: 0 3px;
+    gap: 4px;
+  }
+  nav i {
+    width: 3px;
+    max-width: 10px;
+  }
+  #stackTitle {
+    display: none;
+  }
+}
+@media (max-width: 390px) {
+  nav button {
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 6px;
+    line-height: 1.15;
+  }
+  nav i {
+    flex: 1;
+  }
+  #guides,
+  #compare {
+    padding: 0 4px;
+  }
+}
+
+/* The current file can be independent of the scene's moving background. */
+#changeBackground {
+  margin-left: auto;
+  min-height: 31px;
+  white-space: nowrap;
+  color: var(--paper);
+}
+#changeBackground:not([hidden]) ~ :is(#guides, #compare) {
+  margin-left: 0;
+}
+#monitor.still {
+  grid-template-rows: 43px minmax(0, 1fr) 16px;
+}
+#useBackground.primary {
+  order: -1;
+  min-height: 44px;
+}
+#backgroundChooser {
+  color: var(--paper);
+  background: var(--panel);
+  width: min(450px, 92vw);
+  padding: 24px;
+  border: 1px solid #425059;
+  border-radius: 14px;
+  box-shadow: 0 32px 96px #010608a8;
+  overflow-y: auto;
+  max-height: 90dvh;
+}
+#backgroundChooser::backdrop {
+  background: #04090eb0;
+  backdrop-filter: blur(5px);
+}
+.chooserHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+#chooserTitle {
+  margin: 0;
+}
+#backgroundSources {
+  margin: 18px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: min(41dvh, 375px);
+  gap: 6px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+#backgroundSources button {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 62px minmax(0, 1fr) 20px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  min-height: 64px;
+  text-align: left;
+}
+#backgroundSources button:disabled {
+  color: var(--mint);
+  background: #8cead50b;
+  border-color: #437067;
+  opacity: 1;
+}
+#backgroundSources button:focus-visible {
+  outline-offset: -2px;
+}
+#backgroundSources img {
+  background: var(--glass);
+  width: 62px;
+  height: 46px;
+  border-radius: 5px;
+  object-fit: contain;
+}
+#backgroundSources small {
+  display: block;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-weight: 400;
+  margin-top: 3px;
+}
+#chooseBackground {
+  width: 100%;
+}
+@media (max-width: 1240px) {
+  body[data-step='5'] #dimensions {
+    display: none;
+  }
+}
+@media (max-width: 615px) {
+  body[data-step='5'] #filename {
+    display: none;
+  }
+  body[data-step='5'] #changeBackground {
+    margin: 0 auto 0 0;
+    padding: 0 6px;
+  }
+  #backgroundChooser {
+    padding: 18px;
+  }
+}
+@media (max-width: 355px) {
+  #changeBackground svg,
+  #guides svg {
+    display: none;
   }
 }

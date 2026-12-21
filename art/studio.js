@@ -44,6 +44,28 @@ let method = 'click',
   modes,
   review;
 let inFlight, queued, shown, latest, drag;
+// Snapshots remain on the local server. Duplicates share the immutable source,
+// but have independent settings and transforms in this back-to-front array.
+const layers = [];
+// Retain each previous background by its immutable snapshot ID, so a swap
+// can be reversed without reopening a file or redoing any object tracking.
+const backgrounds = new Map();
+let importingBackground = false;
+let selected,
+  sourceName,
+  savedSelection,
+  draftStyle,
+  sourceFrame = 0,
+  sceneFrame = 0;
+let serial = 0,
+  placing = false,
+  showGuide = true,
+  move;
+const mixing = () => step === 5;
+const timeline = () => (mixing() ? layers[0].meta : clip);
+const masked = () => !!clip && clean();
+const atLimit = () => layers.length >= 9;
+const saved = () => savedSelection === JSON.stringify(payload());
 let aim = { x: 0.5, y: 0.5 };
 const keys = () => modes[method];
 const current = () => keys().get(frame);
@@ -149,7 +171,7 @@ function rangeStyle(input) {
   input.style.setProperty('--played', clamp(n, 0, 1) * 100 + '%');
 }
 function fit() {
-  const data = step === 1 ? video : clip;
+  const data = step === 1 ? video : timeline();
   if (!data) return;
   const well = $('well');
   const k = Math.min(well.clientWidth / data.width, well.clientHeight / data.height);
@@ -199,7 +221,7 @@ function pump() {
   image.src = bust(url);
 }
 function view() {
-  const local = step === 1 && sourceReady;
+  const local = step === 1 && sourceReady && !video.image;
   source.hidden = !local;
   if (local) {
     latest = queued = null;
@@ -208,8 +230,15 @@ function view() {
     return;
   }
   if (step === 1) {
+    if (video.image) return requestImage('/poster.jpg?time=0');
     const t = Math.min(number('seek'), Math.max(0, video.duration - 1 / video.fps));
     return requestImage('/poster.jpg?time=' + t.toFixed(4));
+  }
+  if (mixing()) {
+    const data = original ? [{ ...sceneData()[0], trails: false }] : sceneData();
+    return requestImage(
+      '/mix/' + frame + '.jpg?layers=' + encodeURIComponent(JSON.stringify(data)),
+    );
   }
   let url = '/frame/' + frame + '.jpg';
   if (!original) {
@@ -221,12 +250,20 @@ function view() {
 }
 
 function menu() {
-  const ready = !!clip && clean();
+  const ready = masked();
   all('nav button').forEach((btn) => {
     const target = Number(btn.dataset.go);
     btn.disabled =
-      target === 1 ? !video : target === 2 ? !clip : target === 3 ? !reviewed() : !ready;
-    const checked = target < step;
+      target === 1
+        ? !video
+        : target === 2
+          ? !clip || !!video.image
+          : target === 3
+            ? !reviewed()
+            : target === 4
+              ? !ready
+              : !layers.length && (!video || $('useBackground').disabled);
+    const checked = target < step && !btn.disabled;
     btn.classList.toggle('done', checked);
     if (target === Math.max(1, step)) btn.setAttribute('aria-current', 'step');
     else btn.removeAttribute('aria-current');
@@ -234,37 +271,110 @@ function menu() {
     if (checked) b.innerHTML = '<svg><use href="#checkIcon"/></svg>';
     else b.textContent = target;
   });
+  const adding = !!layers.length;
+  $('useBackground').textContent =
+    adding && !importingBackground ? 'Replace background' : 'Use as background';
+  $('useSelection').textContent = adding ? 'Add to scene' : 'Use as background';
+  $('useSelection').hidden = adding && !ready;
+  $('useSelection').disabled = adding && atLimit();
+  $('addToScene').hidden = mixing();
+  $('addToScene').disabled = atLimit();
+  $('addToScene').querySelector('span').textContent = adding ? 'Add to scene' : 'Use as background';
 }
 function go(next) {
   if (pending) return;
   if (!video) return $('file').click();
+  if (next === 5 && !layers.length) return step === 1 ? prepare(true) : snapshot('base');
   pause();
   error();
   original = false;
   pressed('compare', false);
   onlyKeys = false;
+  if (mixing() && next !== 5) {
+    sceneFrame = frame;
+    frame = sourceFrame;
+    loadSettings(draftStyle, false);
+  } else if (!mixing() && next === 5) {
+    sourceFrame = frame;
+    frame = sceneFrame;
+    draftStyle = settings();
+  }
   step = next;
   document.body.dataset.step = step;
-  const data = step === 1 ? video : clip;
+  const still = step === 1 && !!video.image;
+  const data = step === 1 ? video : timeline();
   $('monitor').style.setProperty('--mediaAspect', data.width / data.height);
   $('import').hidden = $('privacy').hidden = true;
   $('editor').hidden = $('replace').hidden = false;
-  $('editor').classList.toggle('inspect', selecting());
+  $('editor').classList.toggle('inspect', selecting() || mixing());
+  $('editor').classList.toggle('mixing', mixing());
   $('trim').hidden = step !== 1;
+  $('monitor').classList.toggle('still', still);
+  $('transport').hidden = still;
+  seek.disabled = $('previous').disabled = $('next').disabled = still;
+  $('changeBackground').hidden = !mixing();
+  $('trimTitle').textContent = still
+    ? 'Image background'
+    : importingBackground
+      ? 'Video background'
+      : 'Choose a clip';
+  $('trimGuide').textContent = still
+    ? 'Set how long this image stays on screen. Add moving objects in Layers.'
+    : importingBackground
+      ? 'Choose the moving footage for your background. Existing objects keep their placement and timing.'
+      : layers.length
+        ? 'Choose the movement to track, then add the object to your scene.'
+        : 'Set the start and length. In Layers, this video plays as the background by default.';
+  $('startRow').hidden = $('in').hidden = $('useTime').hidden = still;
+  $('lengthLabel').textContent = still ? 'Duration' : 'Length';
+  $('prepare').hidden = still;
+  $('useBackground').className = importingBackground ? 'primary' : 'frame';
+  $('prepare').className = importingBackground ? 'frame' : 'primary';
+  $('backToScene').hidden = !layers.length;
   $('select').hidden = $('sheet').hidden = !selecting();
-  $('effects').hidden = step !== 4;
+  $('effects').hidden = step < 4;
+  $('mixer').hidden = $('layerTools').hidden = !mixing();
+  $('filename').textContent = $('filename').title = mixing() ? 'Layered scene' : sourceName;
+  $('compare').querySelector('span').textContent = mixing() ? 'Solo' : 'Original';
+  $('compare').title = mixing()
+    ? 'Show only the original background'
+    : 'Switch between the original and the edited frame';
+  $('compare').disabled = false;
+  $('audioText').textContent = mixing() ? 'Keep background audio' : 'Keep original audio in export';
+  $('audio').closest('label').hidden = mixing() && !!data.image;
+  $('export').title = mixing()
+    ? 'Export the layered scene as MP4'
+    : 'Export the current clip as MP4';
+  $('moveLayer').hidden = $('guides').hidden = true;
+  $('trailControls').hidden = false;
+  $('placement').hidden = true;
+  $('natural').hidden = false;
+  $('effectsTitle').textContent = 'Shape the trail';
+  $('effects').querySelector('details').hidden = false;
+  resetExport();
   $('compare').hidden = step === 1;
   picker.hidden = !selecting();
   $('dimensions').textContent =
-    data.width + ' × ' + data.height + ' · ' + Number(data.fps.toFixed(2)) + ' fps';
-  $('play').disabled = step === 1 && !sourceReady;
+    data.width +
+    ' × ' +
+    data.height +
+    (still ? ' · Image' : ' · ' + Number(data.fps.toFixed(2)) + ' fps');
+  $('play').disabled = still || (step === 1 && !sourceReady);
   $('preview').hidden = true;
   latest = shown = queued = null;
   draw();
   seek.max = step === 1 ? data.duration : data.count - 1;
   seek.step = step === 1 ? 0.001 : 1;
   if (selecting()) buildGrid();
-  if (step === 4) frame = Math.min(clip.count - 1, Math.max(frame, Math.floor(clip.count * 0.65)));
+  if (step === 4) {
+    frame = Math.min(clip.count - 1, Math.max(frame, Math.floor(clip.count * 0.65)));
+    paintSettings();
+  }
+  if (mixing()) {
+    buildStack();
+    inspectLayer(selected || layers[0]);
+  }
+  if (step !== 1) marks();
   fit();
   menu();
   jump(step === 1 ? number('start') : frame);
@@ -272,24 +382,35 @@ function go(next) {
 }
 all('nav button').forEach((b) => (b.onclick = () => go(Number(b.dataset.go))));
 
-async function open(file) {
+async function open(file, background = false) {
   if (!file || pending) return;
-  if (!file.size || file.size > 4 * 1024 ** 3) return error('Choose a video up to 4 GB.');
+  if (!file.size || file.size > 4 * 1024 ** 3) return error('Choose a video or image up to 4 GB.');
   if (
     video &&
     (modes.click.size || modes.outline.size) &&
-    !confirm('Open a different video? This clears the current selection and keyframes.')
+    !saved() &&
+    !confirm(
+      'Open a different file? This clears the current selection and keyframes. Layers already in the scene stay in place.',
+    )
   )
     return;
-  const result = await post('video', file, 'Opening video…');
+  const result = await post('video', file, 'Opening file…');
   if (!result) return;
+  if (mixing()) draftStyle = settings();
+  source.onloadeddata = source.onerror = null;
+  source.removeAttribute('src');
+  source.load();
   if (sourceURL) URL.revokeObjectURL(sourceURL);
+  sourceURL = null;
   sourceReady = false;
   video = result;
+  importingBackground = background || !!video.image;
   clip = review = null;
   modes = newModes();
+  savedSelection = null;
   resetExport();
   source.onloadeddata = () => {
+    if (video.image || !sourceURL || source.currentSrc !== sourceURL) return;
     sourceReady = true;
     if (step === 1) {
       $('play').disabled = false;
@@ -305,11 +426,13 @@ async function open(file) {
       view();
     }
   };
-  $('filename').textContent = $('filename').title = file.name;
-  source.src = sourceURL = URL.createObjectURL(file);
-  source.load();
+  sourceName = file.name;
+  if (!video.image) {
+    source.src = sourceURL = URL.createObjectURL(file);
+    source.load();
+  }
   $('start').value = 0;
-  $('seconds').value = 5;
+  $('seconds').value = importingBackground && layers.length ? layers[0].meta.seconds : 5;
   trim();
   go(1);
 }
@@ -328,13 +451,15 @@ document.addEventListener('dragleave', (e) => {
 document.addEventListener('drop', (e) => {
   e.preventDefault();
   $('drop').hidden = true;
-  open(e.dataTransfer.files[0]);
+  const background = $('backgroundChooser').open;
+  if (background) $('backgroundChooser').close();
+  open(e.dataTransfer.files[0], background);
 });
 
 function trim() {
   const limit = Math.floor(video.duration * 100) / 100,
     maxStart = Math.max(0, limit - 0.5);
-  const start = clamp(number('start'), 0, maxStart);
+  const start = video.image ? 0 : clamp(number('start'), 0, maxStart);
   const maxLength = Math.max(0.5, Math.min(12, limit - start));
   const length = clamp(number('seconds'), 0.5, maxLength);
   for (const [ids, value, max] of [
@@ -348,8 +473,10 @@ function trim() {
     }
   }
   $('prepare').disabled = limit < 0.5;
-  $('duration').textContent =
-    limit < 0.5
+  $('useBackground').disabled = limit < 0.5;
+  $('duration').textContent = video.image
+    ? 'Choose between 0.5 and 12 seconds.'
+    : limit < 0.5
       ? 'Choose a video at least half a second long.'
       : stamp(start) + ' – ' + stamp(start + length) + ' of ' + stamp(video.duration);
 }
@@ -360,7 +487,11 @@ for (const [id, slider] of [
   function update() {
     pause();
     trim();
-    jump(number('start') + (id === 'seconds' ? Math.max(0, number('seconds') - 1 / video.fps) : 0));
+    jump(
+      video.image
+        ? 0
+        : number('start') + (id === 'seconds' ? Math.max(0, number('seconds') - 1 / video.fps) : 0),
+    );
   }
   $(id).onchange = update;
   $(slider).oninput = () => {
@@ -372,25 +503,38 @@ $('useTime').onclick = () => {
   $('start').value = seek.value;
   $('start').onchange();
 };
-$('prepare').onclick = async () => {
+async function prepare(background = false) {
+  if (video.image) background = true;
   trim();
   const start = number('start'),
     seconds = number('seconds');
-  if (clip && clip.start === start && clip.seconds === seconds) return go(2);
+  if (clip && clip.start === start && clip.seconds === seconds)
+    return background ? snapshot('base') : go(2);
   if (
     (modes.click.size || modes.outline.size) &&
     !confirm('Changing the clip range clears your keyframes. Prepare the new range?')
   )
     return;
-  const result = await post('prepare', { start, seconds }, 'Preparing video frames…');
+  const result = await post(
+    'prepare',
+    { start, seconds },
+    video.image ? 'Preparing background…' : 'Preparing video frames…',
+  );
   if (!result) return;
   clip = result;
   modes = newModes();
+  savedSelection = null;
   frame = 0;
   review = null;
   resetExport();
-  go(2);
-};
+  if (background) await snapshot('base');
+  else go(2);
+}
+$('prepare').onclick = () => prepare();
+$('useBackground').onclick = () => prepare(true);
+$('backToScene').onclick = () => go(5);
+$('useSelection').onclick = $('addToScene').onclick = () =>
+  snapshot(layers.length ? 'object' : 'base');
 
 function marker(pos) {
   const mark = document.createElement('i');
@@ -404,7 +548,7 @@ function marks() {
     const clipMark = marker(number('start') / video.duration);
     clipMark.className = 'range';
     clipMark.style.width = Math.min(100, (number('seconds') / video.duration) * 100) + '%';
-  } else {
+  } else if (!mixing()) {
     for (const i of keys().keys()) marker(i / (clip.count - 1));
   }
 }
@@ -748,6 +892,7 @@ $('compare').onclick = () => {
   original = !original;
   pressed('compare', original);
   view();
+  if (mixing()) positionGuide();
   if (selecting()) selectionUI();
 };
 
@@ -763,9 +908,11 @@ function jump(value) {
     marks();
   } else {
     frame = number('seek');
-    $('time').textContent = stamp(frame / clip.fps);
-    $('frame').textContent = frame + 1 + ' / ' + clip.count;
-    if (step === 4) showCount();
+    const t = timeline();
+    $('time').textContent = stamp(frame / t.fps);
+    $('frame').textContent = frame + 1 + ' / ' + t.count;
+    if (step >= 4) showCount();
+    if (mixing()) $('layerRows').style.setProperty('--cursor', (100 * frame) / (t.count - 1) + '%');
     if (selecting()) highlight();
   }
   view();
@@ -774,6 +921,7 @@ function jump(value) {
 function pause() {
   if (!playing) return;
   playing = false;
+  if (mixing()) positionGuide();
   cancelAnimationFrame(ticker);
   source.pause();
   $('play').querySelector('use').setAttribute('href', '#playIcon');
@@ -784,9 +932,10 @@ function toggle() {
   if (!video || pending || $('play').disabled) return;
   if (playing) return pause();
   const first = step === 1 ? number('start') : 0;
-  const end = step === 1 ? first + number('seconds') : clip.count;
+  const end = step === 1 ? first + number('seconds') : timeline().count;
   if (number('seek') < first || number('seek') >= end - (step === 1 ? 0.03 : 1)) jump(first);
   playing = true;
+  if (mixing()) positionGuide();
   $('play').querySelector('use').setAttribute('href', '#pauseIcon');
   $('play').setAttribute('aria-label', 'Pause');
   if (selecting()) selectionUI();
@@ -796,7 +945,7 @@ function toggle() {
   function tick(t) {
     if (!playing) return;
     const value =
-      step === 1 ? source.currentTime : base + Math.floor(((t - start) * clip.fps) / 1000);
+      step === 1 ? source.currentTime : base + Math.floor(((t - start) * timeline().fps) / 1000);
     if (value >= end || (step === 1 && source.ended)) {
       pause();
       jump(step === 1 ? Math.max(first, end - 1 / video.fps) : end - 1);
@@ -808,6 +957,7 @@ function toggle() {
   ticker = requestAnimationFrame(tick);
 }
 function nudge(direction) {
+  if (step === 1 && video.image) return;
   pause();
   jump(number('seek') + direction * (step === 1 ? 1 / video.fps : 1));
 }
@@ -822,6 +972,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
 });
 document.onkeydown = (e) => {
+  if ($('backgroundChooser').open) return;
   if (e.key === 'Escape') {
     error();
     pause();
@@ -856,11 +1007,31 @@ const initialSettings = settings();
 function showCount() {
   const count = number('count'),
     spacing = number('spacing');
-  const visible = Math.min(count, Math.floor(frame / spacing));
+  if (!count || (mixing() && ($('bypass').checked || !selected.trails))) {
+    $('available').textContent = mixing()
+      ? $('bypass').checked
+        ? 'Trails are off for the whole scene.'
+        : 'This layer uses its original colors without trails.'
+      : 'Trails are off. The original clip will play and export without trails.';
+    return;
+  }
+  let pos = frame,
+    total = timeline().count;
+  if (mixing() && selected !== layers[0]) {
+    const t = (frame / timeline().fps - selected.start) * selected.speed;
+    const index = Math.floor(t * selected.meta.fps + 1e-6);
+    if (index < 0 || (index >= selected.meta.count && selected.repeat === 'once')) {
+      $('available').textContent = 'This layer is outside its playback range.';
+      return;
+    }
+    total = selected.meta.count;
+    pos = selected.repeat === 'loop' ? index % total : Math.min(index, total - 1);
+  }
+  const visible = Math.min(count, Math.floor(pos / spacing));
   let message =
     visible + ' of ' + count + (count === 1 ? ' pose' : ' poses') + ' available at this frame.';
   if (visible < count) {
-    if (Math.floor((clip.count - 1) / spacing) > visible) message += ' Scrub later to see more.';
+    if (Math.floor((total - 1) / spacing) > visible) message += ' Scrub later to see more.';
     else if (spacing > 1) message += ' Shorten spacing to fit more.';
     else message += ' Choose a longer clip for more.';
   }
@@ -875,10 +1046,21 @@ function resetExport() {
   $('download').hidden = true;
   $('download').removeAttribute('href');
   $('export').hidden = false;
+  $('blenderDownload').hidden = true;
+  $('blenderDownload').removeAttribute('href');
+  $('blender').hidden = false;
 }
-function styleChanged(preview = true) {
-  resetExport();
-  $('countValue').textContent = number('count');
+function paintSettings() {
+  const natural =
+    $('color').value === 'natural' &&
+    $('blend').value === 'normal' &&
+    $('shape').value === 'solid' &&
+    number('blur') === 0;
+  pressed(
+    'natural',
+    natural && !!number('count') && (!mixing() || (selected.trails && !$('bypass').checked)),
+  );
+  $('countValue').textContent = number('count') || 'Off';
   $('opacityValue').textContent = Math.round(number('opacity') * 100) + '%';
   $('spacingValue').textContent =
     number('spacing') + (number('spacing') === 1 ? ' frame' : ' frames');
@@ -890,6 +1072,17 @@ function styleChanged(preview = true) {
   $('gradientStrip').style.background =
     'linear-gradient(90deg,' + $('nearColor').value + ',' + $('farColor').value + ')';
   sliders.forEach((id) => rangeStyle($(id)));
+}
+function styleChanged(preview = true) {
+  resetExport();
+  paintSettings();
+  if (mixing()) {
+    const audio = Number($('audio').checked);
+    selected.settings = settings();
+    layers[0].settings.audio = audio;
+    if (preview) mixChanged();
+    return;
+  }
   try {
     localStorage.setItem(preference, JSON.stringify(settings()));
   } catch {}
@@ -900,7 +1093,7 @@ function styleChanged(preview = true) {
     view();
   }
 }
-function loadSettings(data) {
+function loadSettings(data, activate = true) {
   // Earlier workflows only held the original count, spacing, opacity and
   // color, with two export switches. Use initial values for newer controls.
   if (!data || !['count', 'spacing', 'opacity', 'color'].every((k) => k in data))
@@ -923,9 +1116,22 @@ function loadSettings(data) {
     if ($(id).type === 'checkbox') $(id).checked = !!v[id];
     else $(id).value = v[id];
   }
-  styleChanged();
+  if (activate) styleChanged();
+  else paintSettings();
 }
 for (const id of fields) $(id).oninput = () => styleChanged(id !== 'audio');
+$('natural').onclick = () => {
+  if (!number('count')) $('count').value = 7;
+  $('color').value = 'natural';
+  $('blend').value = 'normal';
+  $('blur').value = 0;
+  $('shape').value = 'solid';
+  if (mixing()) {
+    selected.trails = $('trails').checked = true;
+    $('bypass').checked = false;
+  }
+  styleChanged();
+};
 try {
   loadSettings(JSON.parse(localStorage.getItem(preference)));
 } catch {
@@ -956,11 +1162,463 @@ $('styleFile').onchange = async () => {
     error('Choose a settings JSON saved by Time Trails.');
   }
 };
+const renderAudio = () => Number($('audio').checked && !(mixing() && layers[0].meta.image));
 $('export').onclick = async () => {
-  const result = await post('export', settings(), 'Exporting MP4…');
+  const result = mixing()
+    ? await post(
+        'mix-export',
+        { layers: sceneData(), audio: renderAudio() },
+        'Exporting layered scene…',
+      )
+    : await post('export', settings(), 'Exporting MP4…');
   if (!result) return;
   $('download').href = bust(result.url);
   $('download').hidden = false;
   $('export').hidden = true;
   $('download').focus();
+};
+$('blender').onclick = async () => {
+  const job = mixing() ? { layers: sceneData() } : { settings: settings() };
+  job.audio = renderAudio();
+  const result = await post('blender', job, 'Building Blender project…');
+  if (!result) return;
+  $('blenderDownload').href = bust(result.url);
+  $('blenderDownload').hidden = false;
+  $('blender').hidden = true;
+  $('blenderDownload').focus();
+};
+
+// The mix endpoint uses only immutable source IDs and the actual render
+// parameters. Display names, thumbnail URLs and local filenames stay here.
+const placementDefaults = { x: 0.5, y: 0.5, scale: 1, alpha: 1, flip: false, rotation: 0 };
+const timingDefaults = { start: 0, speed: 1, repeat: 'loop' };
+const placementSliders = ['scale', 'alpha', 'rotation', 'speed', 'layerStart'];
+function sceneData() {
+  return layers.map(({ meta, title, file, ...data }) => ({
+    ...data,
+    trails: data.trails && !$('bypass').checked && data.settings.count > 0,
+  }));
+}
+function clearCompare() {
+  original = false;
+  pressed('compare', false);
+}
+async function retire(layer) {
+  if (!layer || backgrounds.has(layer.id) || layers.some((l) => l.id === layer.id)) return;
+  await post('remove', { id: layer.id }, 'Releasing layer…');
+}
+async function snapshot(role) {
+  if (pending || !clip) return;
+  const base = role === 'base';
+  const oldBase = layers[0];
+  if (
+    base &&
+    oldBase &&
+    !importingBackground &&
+    !confirm('Replace the background? The other layers will stay in the scene.')
+  )
+    return;
+  if (!base && (!masked() || atLimit())) return;
+  const hasTrack = masked();
+  const style = settings();
+  const meta = await post(
+    'layer',
+    { role },
+    base ? 'Setting the background…' : 'Adding the object…',
+  );
+  if (!meta) return;
+  if (base && video.image) meta.image = true;
+  const layer = {
+    id: meta.id,
+    meta,
+    file: sourceName,
+    title: base ? 'Background' : 'Object ' + ++serial,
+    settings: { ...style },
+    trails: !!meta.tracked && hasTrack,
+    visible: true,
+    ...placementDefaults,
+    ...timingDefaults,
+  };
+  if (base) {
+    layers[0] = layer;
+    backgrounds.set(layer.id, layer);
+    sceneFrame = hasTrack
+      ? Math.min(clip.count - 1, Math.max(frame, Math.floor(clip.count * 0.6)))
+      : 0;
+  } else layers.push(layer);
+  selected = layer;
+  if (hasTrack) savedSelection = JSON.stringify(payload());
+  go(5);
+}
+
+// Importing a different source never rewrites the cutouts in a scene.
+// A previously selected background is already a complete, reusable take.
+async function useSource(layer) {
+  $('backgroundChooser').close();
+  if (layer === layers[0]) return;
+  const old = layers[0];
+  const timestamp = frame / old.meta.fps;
+  const meta = await post('background', { id: layer.id }, 'Changing background…');
+  if (!meta) return;
+  if (layer.meta.image) meta.image = true;
+  meta.origin = layer.meta.origin || layer.id;
+  const base = {
+    id: meta.id,
+    meta,
+    file: layer.file,
+    title: 'Background',
+    settings: { ...layer.settings, audio: old.settings.audio },
+    trails: false,
+    visible: true,
+    ...placementDefaults,
+    ...timingDefaults,
+  };
+  backgrounds.set(base.id, base);
+  layers[0] = selected = base;
+  sceneFrame = frame = Math.min(meta.count - 1, Math.round(timestamp * meta.fps));
+  go(5);
+}
+function backgroundOptions() {
+  const choices = document.createDocumentFragment();
+  const known = new Set();
+  function addChoice(layer, title, current = false) {
+    const origin = layer.meta.origin || layer.id;
+    if (known.has(origin)) return;
+    known.add(origin);
+    const option = document.createElement('button');
+    option.className = 'backgroundSource';
+    option.dataset.source = layer.id;
+    option.disabled = current;
+    const thumb = new Image();
+    thumb.alt = '';
+    thumb.src = bust('/layer/' + encodeURIComponent(layer.id) + '.jpg');
+    const name = document.createElement('span');
+    name.textContent = title;
+    const subtitle = document.createElement('small');
+    subtitle.textContent = layer.file + ' · ' + Number(layer.meta.seconds.toFixed(2)) + ' s';
+    name.append(subtitle);
+    option.append(thumb, name);
+    if (current) {
+      const check = document.createElement('span');
+      check.innerHTML = '<svg><use href="#checkIcon"/></svg>';
+      option.append(check);
+    } else option.onclick = () => useSource(layer);
+    choices.append(option);
+  }
+  const base = layers[0];
+  addChoice(base, base.meta.image ? 'Current image' : 'Current video', true);
+  for (const layer of layers.slice(1)) {
+    const existing = Array.from(backgrounds.values()).find((b) => b.meta.origin === layer.id);
+    addChoice(existing || layer, 'Use ' + layer.title + ' source');
+  }
+  for (const b of [...backgrounds.values()].reverse()) {
+    addChoice(b, b.meta.image ? 'Use previous image' : 'Use previous video');
+  }
+  $('backgroundSources').replaceChildren(choices);
+}
+$('changeBackground').onclick = () => {
+  pause();
+  backgroundOptions();
+  $('backgroundChooser').showModal();
+};
+$('closeChooser').onclick = () => $('backgroundChooser').close();
+$('chooseBackground').onclick = () => {
+  $('backgroundChooser').close();
+  $('backgroundFile').click();
+};
+$('backgroundFile').onchange = () => {
+  open($('backgroundFile').files[0], true);
+  $('backgroundFile').value = '';
+};
+function anotherSelection() {
+  if (!clip || video.image) return go(1);
+  if (
+    (modes.click.size || modes.outline.size) &&
+    !saved() &&
+    !confirm(
+      'Start a new selection? Unsaved keyframes will be cleared. Scene layers will stay in place.',
+    )
+  )
+    return;
+  modes = newModes();
+  review = savedSelection = null;
+  setTool(true);
+  go(2);
+}
+$('addObject').onclick = () => {
+  pause();
+  $('file').click();
+};
+$('fromMask').onclick = () => snapshot('object');
+$('selectAnother').onclick = anotherSelection;
+
+function editScene(layer) {
+  selected = layer;
+  clearCompare();
+  resetExport();
+  buildStack();
+  inspectLayer(layer);
+  view();
+}
+$('duplicate').onclick = () => {
+  if (atLimit() || selected === layers[0]) return;
+  const copy = {
+    ...selected,
+    title: 'Object ' + ++serial,
+    settings: { ...selected.settings },
+    visible: true,
+    x: selected.x < 0.75 ? selected.x + 0.14 : selected.x - 0.14,
+  };
+  layers.splice(layers.indexOf(selected) + 1, 0, copy);
+  editScene(copy);
+};
+function reorder(direction) {
+  const i = layers.indexOf(selected),
+    j = i + direction;
+  if (i < 1 || j < 1 || j >= layers.length) return;
+  [layers[i], layers[j]] = [layers[j], layers[i]];
+  editScene(selected);
+}
+$('layerUp').onclick = () => reorder(1);
+$('layerDown').onclick = () => reorder(-1);
+$('removeLayer').onclick = async () => {
+  const i = layers.indexOf(selected);
+  if (i < 1 || !confirm('Remove ' + selected.title + ' from this scene?')) return;
+  const [removed] = layers.splice(i, 1);
+  editScene(layers[Math.min(i, layers.length - 1)]);
+  await retire(removed);
+};
+
+function buildStack() {
+  const rows = document.createDocumentFragment();
+  for (const layer of [...layers].reverse()) {
+    const base = layer === layers[0];
+    const row = document.createElement('div');
+    row.className = 'layerRow';
+    const visible = document.createElement('button');
+    visible.className = 'visibility';
+    visible.innerHTML = layer.visible
+      ? '<svg><use href="#eyeIcon"/></svg>'
+      : '<svg><use href="#hiddenIcon"/></svg>';
+    visible.title = (layer.visible ? 'Hide ' : 'Show ') + layer.title;
+    visible.setAttribute('aria-label', visible.title);
+    visible.setAttribute('aria-pressed', String(layer.visible));
+    visible.disabled = base;
+    if (base) visible.title = 'Background';
+    visible.onclick = () => {
+      layer.visible = !layer.visible;
+      editScene(layer);
+    };
+    const pick = document.createElement('button');
+    pick.className = 'layerPick';
+    pick.title = layer.file;
+    pick.setAttribute('aria-label', 'Edit ' + layer.title);
+    const image = new Image();
+    image.alt = '';
+    image.src = bust('/layer/' + encodeURIComponent(layer.id) + '.jpg');
+    const label = document.createElement('span');
+    label.className = 'layerName';
+    label.textContent = layer.title;
+    const detail = document.createElement('small');
+    detail.textContent = layer.file;
+    label.append(detail);
+    const timing = document.createElement('span');
+    timing.className = 'layerTime';
+    timing.setAttribute('aria-hidden', 'true');
+    timing.append(document.createElement('i'));
+    const duration = document.createElement('span');
+    duration.className = 'layerDuration';
+    pick.append(image, label, timing, duration);
+    pick.onclick = () => {
+      if (original) {
+        clearCompare();
+        view();
+      }
+      inspectLayer(layer);
+    };
+    timing.onclick = (event) => {
+      const area = timing.getBoundingClientRect();
+      pause();
+      jump(Math.round(((event.clientX - area.left) / area.width) * (layers[0].meta.count - 1)));
+    };
+    timing.title = 'Scrub scene';
+    row.append(visible, pick);
+    rows.append(row);
+  }
+  $('layerRows').replaceChildren(rows);
+  $('stackTitle').textContent = 'Layers (' + layers.length + ')';
+  $('addObject').disabled = atLimit();
+  $('fromMask').hidden = !masked();
+  $('fromMask').disabled = atLimit();
+  $('selectAnother').hidden = !clip || !!video.image;
+  $('selectAnother').disabled = atLimit();
+  updateRows();
+}
+function updateRows() {
+  const length = layers[0].meta.seconds;
+  const i = layers.indexOf(selected);
+  $('removeLayer').disabled = i < 1;
+  $('duplicate').disabled = i < 1 || atLimit();
+  $('layerDown').disabled = i < 2;
+  $('layerUp').disabled = i < 1 || i === layers.length - 1;
+  for (const [index, row] of Array.from($('layerRows').children).entries()) {
+    const l = layers[layers.length - index - 1];
+    row.querySelector('.layerPick').setAttribute('aria-pressed', String(l === selected));
+    row.classList.toggle('selected', l === selected);
+    row.classList.toggle('muted', !l.visible);
+    row.classList.toggle('base', l === layers[0]);
+    const start = clamp(l.start / length, 0, 1);
+    const end =
+      l.repeat === 'once' ? clamp((l.start + l.meta.seconds / l.speed) / length, 0, 1) : 1;
+    const span = row.querySelector('.layerTime i');
+    span.style.left = 100 * start + '%';
+    span.style.width = 100 * Math.max(0, end - start) + '%';
+    const color = l.settings.color;
+    const colors = {
+      gradient: l.settings.nearColor + ',' + l.settings.farColor,
+      natural: '#63c5b0,#90dfd0',
+      warm: '#eaa872,#fa8758',
+      cool: '#91b7f7,#84e4ff',
+      mono: '#7b8991,#d3d8de',
+      spectrum: '#e89c77,#e1a2d7,#9ebef1,#78daca',
+    };
+    span.style.background =
+      l.trails && l.settings.count && !$('bypass').checked
+        ? 'linear-gradient(90deg,' + colors[color] + ')'
+        : '#77838a';
+    row.querySelector('.layerDuration').textContent =
+      Number((l.meta.seconds / l.speed).toFixed(2)) + ' s';
+  }
+}
+function inspectLayer(layer) {
+  selected = layer;
+  placing = layer !== layers[0];
+  loadSettings({ ...layer.settings, audio: layers[0].settings.audio }, false);
+  $('effectsTitle').textContent = layer.title;
+  $('layerSource').textContent = layer.file;
+  $('layerSource').title = layer.file;
+  $('layerTabs').hidden = !placing;
+  $('backgroundHint').hidden = placing;
+  $('backgroundHint').textContent = layer.meta.image
+    ? 'This still sets the scene size and duration. Use Add object to bring in movement from a video.'
+    : 'This video plays behind your objects. It sets the scene size, length and audio.';
+  $('trails').checked = layer.trails;
+  $('trailToggle').hidden = !layer.meta.tracked;
+  $('natural').hidden = !layer.meta.tracked;
+  readPlacement();
+  inspector();
+  updateRows();
+  positionGuide();
+  const rows = $('layerRows');
+  const active = rows.querySelector('.selected');
+  const area = rows.getBoundingClientRect(),
+    item = active.getBoundingClientRect();
+  if (item.top < area.top) rows.scrollTop += item.top - area.top;
+  else if (item.bottom > area.bottom) rows.scrollTop += item.bottom - area.bottom;
+  document.querySelector('aside').scrollTop = 0;
+}
+function inspector() {
+  pressed('placementTab', placing);
+  pressed('trailTab', !placing);
+  $('placement').hidden = !placing;
+  $('trailControls').hidden = placing || !selected.meta.tracked;
+  $('effects').querySelector('details').hidden = $('trailControls').hidden;
+  showCount();
+}
+$('placementTab').onclick = () => {
+  placing = true;
+  inspector();
+};
+$('trailTab').onclick = () => {
+  placing = false;
+  inspector();
+};
+$('bypass').oninput = () => mixChanged();
+$('trails').oninput = () => {
+  selected.trails = $('trails').checked;
+  mixChanged();
+};
+function mixChanged() {
+  paintSettings();
+  clearCompare();
+  resetExport();
+  updateRows();
+  showCount();
+  positionGuide();
+  view();
+}
+
+function readPlacement() {
+  $('x').value = Number((selected.x * 100).toFixed(1));
+  $('y').value = Number((selected.y * 100).toFixed(1));
+  for (const field of placementSliders) {
+    $(field).value = selected[field === 'layerStart' ? 'start' : field];
+    rangeStyle($(field));
+  }
+  $('repeat').value = selected.repeat;
+  $('flip').checked = selected.flip;
+  $('scaleValue').textContent = Math.round(selected.scale * 100) + '%';
+  $('alphaValue').textContent = Math.round(selected.alpha * 100) + '%';
+  $('rotationValue').textContent = selected.rotation + '°';
+  $('layerStartValue').textContent = selected.start.toFixed(2) + ' s';
+  $('speedValue').textContent = selected.speed.toFixed(2) + '×';
+}
+function transform(values) {
+  if (!mixing() || selected === layers[0] || pending) return;
+  Object.assign(selected, values);
+  readPlacement();
+  mixChanged();
+}
+for (const key of placementSliders) {
+  $(key).oninput = () => transform({ [key === 'layerStart' ? 'start' : key]: number(key) });
+}
+for (const key of ['x', 'y']) {
+  $(key).onchange = () => transform({ [key]: clamp(number(key) / 100, -1, 2) });
+}
+$('flip').oninput = () => transform({ flip: $('flip').checked });
+$('repeat').onchange = () => transform({ repeat: $('repeat').value });
+$('resetPosition').onclick = () => transform(placementDefaults);
+$('resetTiming').onclick = () => transform(timingDefaults);
+function positionGuide() {
+  const enabled = selected !== layers[0] && selected.visible && !original && !playing;
+  $('moveLayer').hidden = !enabled;
+  $('guides').hidden = !enabled;
+  $('anchor').hidden = !showGuide;
+  $('anchor').style.left = 100 * selected.x + '%';
+  $('anchor').style.top = 100 * selected.y + '%';
+}
+$('guides').onclick = () => {
+  showGuide = !showGuide;
+  pressed('guides', showGuide);
+  positionGuide();
+};
+$('moveLayer').onpointerdown = (e) => {
+  if (!e.isPrimary || e.button !== 0 || pending) return;
+  const target = e.currentTarget;
+  target.setPointerCapture(e.pointerId);
+  move = { id: e.pointerId, x: e.clientX, y: e.clientY, fromX: selected.x, fromY: selected.y };
+};
+$('moveLayer').onpointermove = (e) => {
+  if (!move || e.pointerId !== move.id) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  transform({
+    x: clamp(move.fromX + (e.clientX - move.x) / r.width, -1, 2),
+    y: clamp(move.fromY + (e.clientY - move.y) / r.height, -1, 2),
+  });
+};
+$('moveLayer').onlostpointercapture = () => {
+  move = null;
+};
+$('moveLayer').onkeydown = (e) => {
+  const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[
+    e.key
+  ];
+  if (!delta) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const step = e.shiftKey ? 0.025 : 0.0025;
+  transform({
+    x: clamp(selected.x + delta[0] * step, -1, 2),
+    y: clamp(selected.y + delta[1] * step, -1, 2),
+  });
 };

@@ -287,7 +287,13 @@ def _blend(region, image, alpha, opacity, mode, premultiplied=False):
         region[:] = cv2.addWeighted(residual, 1.0, premul, opacity, 0, dtype=cv2.CV_8U)
 
 
-def _echo(dst, patch, matrix, opacity, lut, blend="normal", mix=0.75):
+def _cover(matte, alpha, strength):
+    # Alpha union for an isolated transparent pass.
+    contribution = cv2.multiply(cv2.bitwise_not(matte), alpha, scale=strength / 255.0)
+    cv2.add(matte, contribution, dst=matte)
+
+
+def _echo(dst, patch, matrix, opacity, lut, blend="normal", mix=0.75, coverage=None):
     """Source-over a single old cutout, transforming only its bounded rectangle."""
     if patch is None:
         return
@@ -298,6 +304,8 @@ def _echo(dst, patch, matrix, opacity, lut, blend="normal", mix=0.75):
         image = cv2.addWeighted(image, 1 - mix, dye, mix, 0)
     if matrix is None or np.max(np.abs(matrix - _ID)) < 1.0e-7:
         region = dst[y : y + h, x : x + w]
+        if coverage is not None:
+            _cover(coverage[y : y + h, x : x + w], alpha, opacity)
         _blend(region, image, alpha, opacity, blend)
         return
 
@@ -327,6 +335,8 @@ def _echo(dst, patch, matrix, opacity, lut, blend="normal", mix=0.75):
         packed, src_to_dst, (right - left, bottom - top), flags=cv2.INTER_LINEAR
     )
     region = dst[top:bottom, left:right]
+    if coverage is not None:
+        _cover(coverage[top:bottom, left:right], data[:, :, 3], opacity)
     _blend(region, data[:, :, :3], data[:, :, 3], opacity, blend, True)
 
 
@@ -338,8 +348,8 @@ class _Timeline:
         self.spacing = int(settings.get("spacing", 3))
         self.opacity = float(settings.get("opacity", 0.6))
         mode = settings.get("color", "natural")
-        if not 1 <= self.count <= 48 or not 1 <= self.spacing <= 48:
-            raise ValueError("Trail count and spacing must each be between 1 and 48.")
+        if not 0 <= self.count <= 48 or not 1 <= self.spacing <= 48:
+            raise ValueError("Trail count must be 0–48 and spacing must be 1–48.")
         if not 0.05 <= self.opacity <= 1 or mode not in (
             "natural",
             "warm",
@@ -379,6 +389,7 @@ class _Timeline:
             )
         self.cache = OrderedDict()
         self.bytes = 0
+        self.cache_limit = 160 * 1024**2
 
     def read(self, i, color):
         item = (
@@ -427,22 +438,14 @@ class _Timeline:
         self.cache[i] = (patch, size)
         self.bytes += size
         while (
-            self.bytes > 160 * 1024**2
+            self.bytes > self.cache_limit
             or len(self.cache) > self.count * self.spacing + 1
         ):
             _, (_, removed) = self.cache.popitem(last=False)
             self.bytes -= removed
         return patch
 
-    def compose(self, i, save_current=False):
-        if not 0 <= i < self.n:
-            raise ValueError("Choose a frame within the clip.")
-        scene = self.read(i, True)
-        if i < self.spacing and not save_current:
-            return scene
-        subject = self.read(i, False)
-        if save_current:
-            self.remember(i, scene, subject)
+    def echoes(self, i):
         # Steps map i-1 -> i. Compose backwards through the shutter times so
         # the original camera stays fixed and only old poses move with the shot.
         route = []
@@ -459,6 +462,18 @@ class _Timeline:
             if delta % self.spacing == 0:
                 strength, lut = self.layers[delta // self.spacing - 1]
                 route.append((j, H if self.stabilize else None, strength, lut))
+        return route
+
+    def compose(self, i, save_current=False):
+        if not 0 <= i < self.n:
+            raise ValueError("Choose a frame within the clip.")
+        scene = self.read(i, True)
+        if self.count == 0 or (i < self.spacing and not save_current):
+            return scene
+        subject = self.read(i, False)
+        if save_current:
+            self.remember(i, scene, subject)
+        route = self.echoes(i)
         if not route:
             return scene
         result = scene.copy()
@@ -504,7 +519,7 @@ def _encode_args(timeline, path, audio):
         "pipe:0",
     ]
     source = timeline.job / "source.mov"
-    if audio and source.is_file():
+    if audio and source.is_file() and not timeline.clip.get("image"):
         args.extend(
             [
                 "-ss",
@@ -557,7 +572,10 @@ def _encode_args(timeline, path, audio):
 
 def export(job, settings, report):
     """Stream frames to FFmpeg. Replace the local MP4 only after validation."""
-    timeline = _Timeline(job, settings)
+    return encode(_Timeline(job, settings), settings, report)
+
+
+def encode(timeline, settings, report):
     result = timeline.job / "Trails.mp4"
     report("Compositing trails", 0.0)
     with TemporaryDirectory(dir=timeline.job) as folder:

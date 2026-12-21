@@ -15,7 +15,7 @@ from urllib.parse import urlsplit, parse_qsl
 import cv2
 import numpy as np
 
-from . import composite
+from . import composite, layers
 from .extract import decode, probe
 from .track import masks
 from .resources import ROOT, exclusive
@@ -38,7 +38,7 @@ def style(data):
     if palette not in ("natural", "warm", "spectrum", "cool", "mono", "gradient"):
         raise ValueError("Unknown color treatment.")
     return dict(
-        count=int(number(data.get("count", 7), 1, 48)),
+        count=int(number(data.get("count", 7), 0, 48)),
         spacing=int(number(data.get("spacing", 3), 1, 48)),
         opacity=number(data.get("opacity", 0.6), 0.05, 1),
         color=palette,
@@ -81,6 +81,8 @@ def marked(im, m):
 class Desk:
     def __init__(self, folder):
         self.folder = folder
+        self.store = layers.Store(folder)
+        self.downloads = {}
         self.lock = Lock()
         self.readers = BoundedSemaphore(3)
         self.clip = None
@@ -109,7 +111,53 @@ class Desk:
                         raise ValueError("Upload interrupted.")
                     received += f.write(chunk)
                     self.report("Reading the movie", received / length)
-            w, h, duration, fps, video = probe(tmp)
+            with tmp.open("rb") as src:
+                header = src.read(32)
+            heic = header[4:8] == b"ftyp" and header[8:12] in (
+                b"heic",
+                b"heix",
+                b"mif1",
+                b"avif",
+                b"hevc",
+            )
+            still = (
+                heic
+                or header.startswith(
+                    (b"\x89PNG", b"\xff\xd8\xff", b"BM", b"II*\0", b"MM\0*")
+                )
+                or header[8:12] == b"WEBP"
+            )
+            if still:
+                if heic and shutil.which("sips"):
+                    out = self.folder / "converted.jpg"
+                    subprocess.run(
+                        [
+                            "sips",
+                            "-Z",
+                            "1920",
+                            "-s",
+                            "format",
+                            "jpeg",
+                            tmp,
+                            "--out",
+                            out,
+                        ],
+                        check=True,
+                        capture_output=True,
+                        timeout=40,
+                    )
+                    out.replace(tmp)
+                pixels = cv2.imread(str(tmp), cv2.IMREAD_COLOR)
+                if pixels is None:
+                    raise ValueError("Try a JPEG or PNG background.")
+                h, w = pixels.shape[:2]
+                scale = min(1.0, 1920 / max(w, h))
+                w, h = [max(2, round(v * scale / 2) * 2) for v in [w, h]]
+                pixels = cv2.resize(pixels, (w, h), interpolation=cv2.INTER_AREA)
+                tmp.write_bytes(jpeg(pixels, 98))
+                duration, fps = 12, 24
+            else:
+                w, h, duration, fps, video = probe(tmp)
             if (
                 not math.isfinite(duration)
                 or duration < 0.48
@@ -120,7 +168,9 @@ class Desk:
             tmp.replace(self.folder / "source.mov")
         finally:
             tmp.unlink(missing_ok=True)
-        self.file = dict(width=w, height=h, duration=duration, fps=fps or 24)
+        self.file = dict(
+            width=w, height=h, duration=duration, fps=fps or 24, image=still
+        )
         self.clip = None
         if self.job:
             shutil.rmtree(self.job)
@@ -130,6 +180,8 @@ class Desk:
     def poster(self, time):
         if not self.file:
             raise ValueError("Import a movie first.")
+        if self.file.get("image"):
+            return (self.folder / "source.mov").read_bytes()
         t = min(
             number(time, 0, self.file["duration"]), max(0, self.file["duration"] - 0.12)
         )
@@ -179,12 +231,17 @@ class Desk:
             video.hardlink_to(self.folder / "source.mov")
             frames = job / "frames"
             frames.mkdir()
-            w, h, paths, duration = decode(
-                video, start, seconds, count, 1920, frames, studio=True
-            )
-            for i, src in enumerate(paths):
-                src.rename(frames / f"{i}.jpg")
-            count = len(paths)
+            if self.file.get("image"):
+                w, h, duration = self.file["width"], self.file["height"], seconds
+                for i in range(count):
+                    (frames / f"{i}.jpg").hardlink_to(video)
+            else:
+                w, h, paths, duration = decode(
+                    video, start, seconds, count, 1920, frames, studio=True
+                )
+                for i, src in enumerate(paths):
+                    src.rename(frames / f"{i}.jpg")
+                count = len(paths)
             meta = dict(
                 width=w,
                 height=h,
@@ -192,9 +249,13 @@ class Desk:
                 seconds=duration,
                 start=start,
                 fps=count / duration,
+                image=self.file.get("image", False),
             )
             (job / "clip.json").write_text(json.dumps(meta))
-            composite.estimate(job, lambda msg, f: self.report(msg, 0.56 + 0.43 * f))
+            if not meta["image"]:
+                composite.estimate(
+                    job, lambda msg, f: self.report(msg, 0.56 + 0.43 * f)
+                )
             dest = self.folder / "active"
             if dest.exists():
                 dest.rename(Path(staging) / "old")
@@ -214,10 +275,22 @@ class Desk:
         return self.job / "frames" / f"{i}.jpg"
 
     def request(self, route, data):
+        if route == "/api/background":
+            return self.store.background(data["id"])
+        if route == "/api/blender":
+            from .blender_export import package
+
+            return self.deliver(package(self.store, data, style, self.report, self.job))
+        if route == "/api/remove":
+            return self.store.remove(data["id"])
+        if route == "/api/mix-export":
+            return self.deliver(self.store.render(data, style, self.report))
         if route == "/api/prepare":
             return self.prepare(data)
         if not self.clip:
             raise ValueError("Choose a range first.")
+        if route == "/api/layer":
+            return self.store.add(self.job, data["role"])
         if route == "/api/select":
             i = int(data["i"])
             image = cv2.imread(str(self.frame(i)))
@@ -252,13 +325,19 @@ class Desk:
             if not (self.job / "masks").is_dir():
                 raise ValueError("Track the object before exporting.")
             path = composite.export(self.job, style(data), self.report)
-            exports = ROOT / "runs" / "exports"
-            exports.mkdir(parents=True, exist_ok=True)
-            name = datetime.now().strftime("Time-Trails-%Y%m%d-%H%M%S-%f.mp4")
-            (exports / name).hardlink_to(path)
-            self.download = exports / name
-            return {"url": "/download/" + name}
+            return self.deliver(path)
         raise ValueError("Unknown action.")
+
+    def deliver(self, path):
+        exports = ROOT / "runs" / "exports"
+        exports.mkdir(parents=True, exist_ok=True)
+        if path.parent == exports:
+            name = path.name
+        else:
+            name = datetime.now().strftime("Time-Trails-%Y%m%d-%H%M%S-%f") + path.suffix
+            (exports / name).hardlink_to(path)
+        self.downloads[name] = exports / name
+        return {"url": "/download/" + name}
 
     def picture(self, kind, i, args):
         path = self.frame(i)
@@ -362,14 +441,27 @@ def server(folder, port=0):
                     return self.respond(desk.status)
                 if path == "/favicon.ico":
                     return self.respond(b"", "image/x-icon", 204)
-                if (
-                    path.startswith("/download/")
-                    and hasattr(desk, "download")
-                    and path == "/download/" + desk.download.name
-                ):
-                    return self.respond(desk.download, "video/mp4")
+                if path.startswith("/download/") and path[10:] in desk.downloads:
+                    file = desk.downloads[path[10:]]
+                    return self.respond(
+                        file,
+                        "application/zip" if file.suffix == ".zip" else "video/mp4",
+                    )
                 args = dict(parse_qsl(url.query))
                 with desk.readers:
+                    thumb = re.fullmatch(r"/layer/([0-9a-f]{32})\.jpg", path)
+                    if thumb:
+                        return self.respond(desk.store.thumb(thumb[1]), "image/jpeg")
+                    frame = re.fullmatch(r"/mix/([0-9]{1,4})\.jpg", path)
+                    if frame:
+                        return self.respond(
+                            jpeg(
+                                desk.store.preview(
+                                    json.loads(args["layers"]), int(frame[1]), style
+                                )
+                            ),
+                            "image/jpeg",
+                        )
                     if path == "/poster.jpg":
                         return self.respond(
                             desk.poster(args.get("time", 0)), "image/jpeg"
