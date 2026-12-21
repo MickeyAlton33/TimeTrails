@@ -1,173 +1,362 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#12171a">
-  <title>Time Trails Studio</title>
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/studio.css">
-  <script type="module" src="/studio.js"></script>
-</head>
-<body data-step="0">
-<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <symbol id="openIcon" viewBox="0 0 24 24"><path d="M3 8V5h7l2 2h9v3M2 10h20l-2 9H4Z"/></symbol>
-  <symbol id="downloadIcon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
-  <symbol id="checkIcon" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
-  <symbol id="eyeIcon" viewBox="0 0 24 24"><path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3.2"/></symbol>
-  <symbol id="trackIcon" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><circle cx="12" cy="12" r="3.7"/></symbol>
-  <symbol id="localIcon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M9 20h6m-3 0v-3"/></symbol>
-  <symbol id="undoIcon" viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 6 6v2"/></symbol>
-  <symbol id="plusIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8m-4 4V8"/></symbol>
-  <symbol id="minusIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></symbol>
-  <symbol id="previousIcon" viewBox="0 0 24 24"><path d="M5 5v14m13-14L8 12l10 7Z"/></symbol>
-  <symbol id="nextIcon" viewBox="0 0 24 24"><path d="M19 5v14M6 5l10 7-10 7Z"/></symbol>
-  <symbol id="playIcon" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4q0-2 2-1l13 8q2 1 0 2L8 21q-2 1-2-1Z"/></symbol>
-  <symbol id="pauseIcon" viewBox="0 0 24 24"><path d="M8 5v14m8 0V5" stroke-width="4"/></symbol>
-  <symbol id="closeIcon" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
-</svg>
-<header>
-  <div class="brand">
-    <svg viewBox="0 0 42 42" aria-hidden="true"><g fill="none" stroke-width="1.6" transform="rotate(-27 21 21)">
-      <ellipse cx="15" cy="21" rx="10" ry="16"/><ellipse cx="21" cy="21" rx="10" ry="16"/><ellipse cx="27" cy="21" rx="10" ry="16"/></g></svg>
-    Time Trails
-  </div>
-  <nav aria-label="Editing steps">
-    <button data-go="1" aria-current="step"><b>1</b>Clip</button><i></i>
-    <button data-go="2" disabled><b>2</b>Select</button><i></i>
-    <button data-go="3" disabled><b>3</b>Review</button><i></i>
-    <button data-go="4" disabled><b>4</b>Trails</button>
-  </nav>
-  <span id="privacy"><svg><use href="#localIcon"/></svg>On this Mac</span>
-  <button id="replace" class="frame" hidden><svg><use href="#openIcon"/></svg>New video</button>
-</header>
-<input type="file" id="file" accept="video/*,.mov,.mp4,.m4v,.mkv,.avi,.webm" hidden>
-<main>
-  <section id="import" aria-labelledby="welcome">
-    <svg id="study" viewBox="0 0 880 266" aria-hidden="true"></svg>
-    <div>
-      <h1 id="welcome">Drop a video here</h1>
-      <p>Follow a moving subject and leave its earlier poses in the scene.</p>
-      <button id="choose" class="primary"><svg><use href="#openIcon"/></svg>Choose video</button>
-      <p class="fine">Up to 4 GB per video. Edited locally on your Mac.</p>
-    </div>
-  </section>
-  <section id="editor" hidden>
-    <div id="monitor">
-      <div class="meta">
-        <strong id="filename"></strong><span id="dimensions"></span>
-        <button id="compare" aria-pressed="false" hidden title="Switch between the original and the edited frame"><svg><use href="#eyeIcon"/></svg>Original</button>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#12171a" />
+    <title>Time Trails Studio</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/studio.css" />
+    <script type="module" src="/studio.js"></script>
+  </head>
+  <body data-step="0">
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="openIcon" viewBox="0 0 24 24">
+        <path d="M3 8V5h7l2 2h9v3M2 10h20l-2 9H4Z" />
+      </symbol>
+      <symbol id="downloadIcon" viewBox="0 0 24 24">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+      </symbol>
+      <symbol id="checkIcon" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6" /></symbol>
+      <symbol id="eyeIcon" viewBox="0 0 24 24">
+        <path d="M2 12Q12 -2 22 12Q12 26 2 12Z" />
+        <circle cx="12" cy="12" r="3.2" />
+      </symbol>
+      <symbol id="trackIcon" viewBox="0 0 24 24">
+        <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" />
+        <circle cx="12" cy="12" r="3.7" />
+      </symbol>
+      <symbol id="localIcon" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="13" rx="2" />
+        <path d="M9 20h6m-3 0v-3" />
+      </symbol>
+      <symbol id="undoIcon" viewBox="0 0 24 24">
+        <path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 6 6v2" />
+      </symbol>
+      <symbol id="plusIcon" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M8 12h8m-4 4V8" />
+      </symbol>
+      <symbol id="minusIcon" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M8 12h8" />
+      </symbol>
+      <symbol id="previousIcon" viewBox="0 0 24 24"><path d="M5 5v14m13-14L8 12l10 7Z" /></symbol>
+      <symbol id="nextIcon" viewBox="0 0 24 24"><path d="M19 5v14M6 5l10 7-10 7Z" /></symbol>
+      <symbol id="playIcon" viewBox="0 0 24 24">
+        <path fill="currentColor" stroke="none" d="M6 4q0-2 2-1l13 8q2 1 0 2L8 21q-2 1-2-1Z" />
+      </symbol>
+      <symbol id="pauseIcon" viewBox="0 0 24 24">
+        <path d="M8 5v14m8 0V5" stroke-width="4" />
+      </symbol>
+      <symbol id="closeIcon" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5" /></symbol>
+    </svg>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 42 42" aria-hidden="true">
+          <g fill="none" stroke-width="1.6" transform="rotate(-27 21 21)">
+            <ellipse cx="15" cy="21" rx="10" ry="16" />
+            <ellipse cx="21" cy="21" rx="10" ry="16" />
+            <ellipse cx="27" cy="21" rx="10" ry="16" />
+          </g>
+        </svg>
+        Time Trails
       </div>
-      <div id="well">
-        <div id="surface">
-          <video id="source" muted playsinline preload="metadata" hidden></video>
-          <img id="preview" alt="Selected video frame" draggable="false" hidden>
-          <svg id="path" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><polyline/></svg>
-          <div id="dots" aria-hidden="true"></div>
-          <button id="picker" aria-label="Select object on the frame. Use arrow keys to move and Enter to place a point." hidden>
-            <span id="aim"></span>
+      <nav aria-label="Editing steps">
+        <button data-go="1" aria-current="step"><b>1</b>Clip</button><i></i>
+        <button data-go="2" disabled><b>2</b>Select</button><i></i>
+        <button data-go="3" disabled><b>3</b>Review</button><i></i>
+        <button data-go="4" disabled><b>4</b>Trails</button>
+      </nav>
+      <span id="privacy"
+        ><svg><use href="#localIcon" /></svg>On this Mac</span
+      >
+      <button id="replace" class="frame" hidden>
+        <svg><use href="#openIcon" /></svg>New video
+      </button>
+    </header>
+    <input type="file" id="file" accept="video/*,.mov,.mp4,.m4v,.mkv,.avi,.webm" hidden />
+    <main>
+      <section id="import" aria-labelledby="welcome">
+        <svg id="study" viewBox="0 0 880 266" aria-hidden="true"></svg>
+        <div>
+          <h1 id="welcome">Drop a video here</h1>
+          <p>Follow a moving subject and leave its earlier poses in the scene.</p>
+          <button id="choose" class="primary">
+            <svg><use href="#openIcon" /></svg>Choose video
           </button>
+          <p class="fine">Up to 4 GB per video. Edited locally on your Mac.</p>
         </div>
-        <span id="loading" hidden>Loading frame…</span>
-      </div>
-      <div id="transport">
-        <div id="buttons">
-          <button id="previous" title="Previous frame (left arrow)" aria-label="Previous frame"><svg><use href="#previousIcon"/></svg></button>
-          <button id="play" title="Play or pause (Space)" aria-label="Play"><svg><use href="#playIcon"/></svg></button>
-          <button id="next" title="Next frame (right arrow)" aria-label="Next frame"><svg><use href="#nextIcon"/></svg></button>
+      </section>
+      <section id="editor" hidden>
+        <div id="monitor">
+          <div class="meta">
+            <strong id="filename"></strong><span id="dimensions"></span>
+            <button
+              id="compare"
+              aria-pressed="false"
+              hidden
+              title="Switch between the original and the edited frame"
+            >
+              <svg><use href="#eyeIcon" /></svg>Original
+            </button>
+          </div>
+          <div id="well">
+            <div id="surface">
+              <video id="source" muted playsinline preload="metadata" hidden></video>
+              <img id="preview" alt="Selected video frame" draggable="false" hidden />
+              <svg id="path" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+                <polyline />
+              </svg>
+              <div id="dots" aria-hidden="true"></div>
+              <button
+                id="picker"
+                aria-label="Select object on the frame. Use arrow keys to move and Enter to place a point."
+                hidden
+              >
+                <span id="aim"></span>
+              </button>
+            </div>
+            <span id="loading" hidden>Loading frame…</span>
+          </div>
+          <div id="transport">
+            <div id="buttons">
+              <button id="previous" title="Previous frame (left arrow)" aria-label="Previous frame">
+                <svg><use href="#previousIcon" /></svg>
+              </button>
+              <button id="play" title="Play or pause (Space)" aria-label="Play">
+                <svg><use href="#playIcon" /></svg>
+              </button>
+              <button id="next" title="Next frame (right arrow)" aria-label="Next frame">
+                <svg><use href="#nextIcon" /></svg>
+              </button>
+            </div>
+            <output id="time" for="seek"></output>
+            <div id="scrub">
+              <div id="marks" aria-hidden="true"></div>
+              <input
+                id="seek"
+                aria-label="Playhead"
+                type="range"
+                min="0"
+                max="1"
+                step="1"
+                value="0"
+              />
+            </div>
+            <output id="frame" for="seek"></output>
+          </div>
         </div>
-        <output id="time" for="seek"></output>
-        <div id="scrub"><div id="marks" aria-hidden="true"></div>
-          <input id="seek" aria-label="Playhead" type="range" min="0" max="1" step="1" value="0">
-        </div>
-        <output id="frame" for="seek"></output>
+
+        <aside aria-label="Edit video">
+          <section id="trim">
+            <h2>Choose a clip</h2>
+            <p>Set the start and length of the movement you want to follow.</p>
+            <div class="row">
+              <label for="start">Start</label>
+              <div class="seconds">
+                <input type="number" id="start" value="0" min="0" step=".01" /><span>s</span>
+              </div>
+            </div>
+            <input
+              type="range"
+              aria-label="Start time in seconds"
+              id="in"
+              min="0"
+              max="1"
+              step=".01"
+              value="0"
+            />
+            <button id="useTime" class="text">Use current frame as start</button>
+            <div class="row">
+              <label for="seconds">Length</label>
+              <div class="seconds">
+                <input type="number" id="seconds" min=".5" max="12" step=".01" value="5" /><span
+                  >s</span
+                >
+              </div>
+            </div>
+            <input
+              type="range"
+              aria-label="Clip length in seconds"
+              id="length"
+              min=".5"
+              max="12"
+              step=".01"
+              value="5"
+            />
+            <p id="duration" class="fine"></p>
+            <div class="actions"><button id="prepare" class="primary">Prepare frames</button></div>
+          </section>
+
+          <section id="select" hidden>
+            <h2 id="selectTitle">Select an object</h2>
+            <p id="guide">
+              Click inside the subject on a clear frame. Add points where the mask misses a detail.
+            </p>
+            <div class="switch" role="group" aria-label="Selection method">
+              <button id="click" aria-pressed="true">Click</button>
+              <button id="outline" aria-pressed="false">Outline</button>
+            </div>
+            <div class="switch" id="pointTools" role="group" aria-label="Point type">
+              <button id="include" aria-pressed="true">
+                <svg><use href="#plusIcon" /></svg>Include
+              </button>
+              <button id="exclude" aria-pressed="false">
+                <svg><use href="#minusIcon" /></svg>Exclude
+              </button>
+            </div>
+            <button id="finish" class="frame" hidden>Finish outline</button>
+            <button id="copyShape" class="frame" hidden>Copy nearest outline</button>
+            <div class="row edits">
+              <button class="text" id="undo">
+                <svg><use href="#undoIcon" /></svg>Undo point
+              </button>
+              <button class="text" id="clear">Clear frame</button>
+            </div>
+            <p class="fine" id="advice"></p>
+            <div id="keyList" aria-label="Keyframes"></div>
+            <div class="actions">
+              <button id="track" class="primary">
+                <svg><use href="#trackIcon" /></svg><span>Track object</span>
+              </button>
+              <button id="continue" class="primary" hidden>Style the trail</button>
+            </div>
+          </section>
+
+          <section id="effects" hidden>
+            <h2>Shape the trail</h2>
+            <p id="available"></p>
+            <div class="row">
+              <label for="count">Trail count</label><output id="countValue" for="count"></output>
+            </div>
+            <input type="range" id="count" min="1" max="48" step="1" value="7" />
+            <div class="row">
+              <label for="spacing">Spacing</label><output id="spacingValue" for="spacing"></output>
+            </div>
+            <input type="range" id="spacing" min="1" max="48" step="1" value="3" />
+            <div class="row">
+              <label for="opacity">Opacity</label><output id="opacityValue" for="opacity"></output>
+            </div>
+            <input type="range" id="opacity" min=".05" max="1" step=".01" value=".6" />
+            <div class="row">
+              <label for="fade">Fade older poses</label><output id="fadeValue" for="fade"></output>
+            </div>
+            <input
+              type="range"
+              id="fade"
+              min="0"
+              max="3"
+              step=".05"
+              value=".8"
+              title="At zero all poses have equal intensity. Raise to fade the oldest poses."
+            />
+            <div class="row">
+              <label for="color">Trail color</label>
+              <select id="color">
+                <option value="natural">Natural</option>
+                <option value="warm">Warm</option>
+                <option value="cool">Cool</option>
+                <option value="mono">Monochrome</option>
+                <option value="spectrum">Spectrum</option>
+                <option value="gradient">Custom gradient</option>
+              </select>
+            </div>
+            <div id="customColors" hidden>
+              <label>Nearest<input id="nearColor" type="color" value="#ff963e" /></label>
+              <div id="gradientStrip" aria-hidden="true"></div>
+              <label>Oldest<input id="farColor" type="color" value="#42bcff" /></label>
+            </div>
+            <div id="colorMix" hidden>
+              <div class="row">
+                <label for="mix">Color mix</label><output id="mixValue" for="mix"></output>
+              </div>
+              <input type="range" id="mix" min="0" max="1" step=".05" value=".75" />
+            </div>
+            <button
+              id="advancedToggle"
+              class="frame"
+              aria-controls="advanced"
+              aria-expanded="false"
+            >
+              Blend, shape &amp; blur<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+            <div id="advanced" hidden>
+              <div class="row">
+                <label for="blend">Blend mode</label>
+                <select id="blend">
+                  <option value="normal">Normal</option>
+                  <option value="screen">Screen</option>
+                  <option value="add">Add</option>
+                  <option value="lighten">Lighten</option>
+                </select>
+              </div>
+              <div class="row">
+                <label for="shape">Shape</label>
+                <select id="shape">
+                  <option value="solid">Solid</option>
+                  <option value="outline">Outline</option>
+                  <option value="glow">Glow</option>
+                </select>
+              </div>
+              <div class="row">
+                <label for="blur">Blur</label><output id="blurValue" for="blur"></output>
+              </div>
+              <input type="range" id="blur" min="0" max="12" step=".5" value="0" />
+            </div>
+            <label class="toggle"
+              ><input id="stabilize" type="checkbox" />Stabilize camera motion</label
+            >
+            <label class="toggle"
+              ><input id="audio" type="checkbox" checked />Keep original audio in export</label
+            >
+            <details>
+              <summary>Reusable workflow</summary>
+              <p class="fine">
+                Save trail and audio settings only. The file excludes footage, filenames and masks.
+              </p>
+              <div class="row">
+                <button class="frame" id="saveStyle">Save JSON</button>
+                <button class="frame" id="loadStyle">Load JSON</button>
+                <input type="file" id="styleFile" accept=".json,application/json" hidden />
+              </div>
+            </details>
+            <div class="actions">
+              <button id="export" class="primary">
+                <svg><use href="#downloadIcon" /></svg>Export MP4
+              </button>
+              <a id="download" class="primary" hidden download
+                ><svg><use href="#downloadIcon" /></svg>Save MP4</a
+              >
+            </div>
+          </section>
+        </aside>
+
+        <section id="sheet" aria-labelledby="sheetTitle" hidden>
+          <div class="meta">
+            <h3 id="sheetTitle">Frames</h3>
+            <span id="summary"></span>
+            <button id="filter" aria-pressed="false" class="text">
+              <i></i>Keyframes <span id="keyCount">0</span>
+            </button>
+          </div>
+          <div id="grid"></div>
+        </section>
+      </section>
+    </main>
+    <div id="drop" hidden>Drop to open this video</div>
+    <div id="busy" hidden>
+      <div role="status">
+        <span id="job"></span><output id="percent"></output>
+        <progress max="1" aria-label="Processing video"></progress>
+        <p class="fine">Processing on your Mac</p>
       </div>
     </div>
-
-    <aside aria-label="Edit video">
-      <section id="trim">
-        <h2>Choose a clip</h2>
-        <p>Set the start and length of the movement you want to follow.</p>
-        <div class="row"><label for="start">Start</label><div class="seconds"><input type="number" id="start" value="0" min="0" step=".01"><span>s</span></div></div>
-        <input type="range" aria-label="Start time in seconds" id="in" min="0" max="1" step=".01" value="0">
-        <button id="useTime" class="text">Use current frame as start</button>
-        <div class="row"><label for="seconds">Length</label><div class="seconds"><input type="number" id="seconds" min=".5" max="12" step=".01" value="5"><span>s</span></div></div>
-        <input type="range" aria-label="Clip length in seconds" id="length" min=".5" max="12" step=".01" value="5">
-        <p id="duration" class="fine"></p>
-        <div class="actions"><button id="prepare" class="primary">Prepare frames</button></div>
-      </section>
-
-      <section id="select" hidden>
-        <h2 id="selectTitle">Select an object</h2>
-        <p id="guide">Click inside the subject on a clear frame. Add points where the mask misses a detail.</p>
-        <div class="switch" role="group" aria-label="Selection method">
-          <button id="click" aria-pressed="true">Click</button>
-          <button id="outline" aria-pressed="false">Outline</button>
-        </div>
-        <div class="switch" id="pointTools" role="group" aria-label="Point type">
-          <button id="include" aria-pressed="true"><svg><use href="#plusIcon"/></svg>Include</button>
-          <button id="exclude" aria-pressed="false"><svg><use href="#minusIcon"/></svg>Exclude</button>
-        </div>
-        <button id="finish" class="frame" hidden>Finish outline</button>
-        <button id="copyShape" class="frame" hidden>Copy nearest outline</button>
-        <div class="row edits">
-          <button class="text" id="undo"><svg><use href="#undoIcon"/></svg>Undo point</button>
-          <button class="text" id="clear">Clear frame</button>
-        </div>
-        <p class="fine" id="advice"></p>
-        <div id="keyList" aria-label="Keyframes"></div>
-        <div class="actions">
-          <button id="track" class="primary"><svg><use href="#trackIcon"/></svg><span>Track object</span></button>
-          <button id="continue" class="primary" hidden>Style the trail</button>
-        </div>
-      </section>
-
-      <section id="effects" hidden>
-        <h2>Shape the trail</h2>
-        <p>Layer earlier frames over the original scene. Scrub or play to see the effect.</p>
-        <div class="row"><label for="count">Previous poses</label><output id="countValue" for="count"></output></div>
-        <input type="range" id="count" min="1" max="24" step="1" value="7">
-        <div class="row"><label for="spacing">Spacing</label><output id="spacingValue" for="spacing"></output></div>
-        <input type="range" id="spacing" min="1" max="24" step="1" value="3">
-        <div class="row"><label for="opacity">Opacity</label><output id="opacityValue" for="opacity"></output></div>
-        <input type="range" id="opacity" min=".05" max="1" step=".01" value=".6">
-        <div class="row"><label for="color">Trail color</label>
-          <select id="color"><option value="natural">Natural</option><option value="warm">Warm</option><option value="spectrum">Spectrum</option></select></div>
-        <label class="toggle"><input id="stabilize" type="checkbox">Stabilize camera motion</label>
-        <label class="toggle"><input id="audio" type="checkbox" checked>Keep original audio in export</label>
-        <details>
-          <summary>Reusable workflow</summary>
-          <p class="fine">Save trail and audio settings only. The file excludes footage, filenames and masks.</p>
-          <div class="row">
-            <button class="frame" id="saveStyle">Save JSON</button>
-            <button class="frame" id="loadStyle">Load JSON</button>
-            <input type="file" id="styleFile" accept=".json,application/json" hidden>
-          </div>
-        </details>
-        <div class="actions">
-          <button id="export" class="primary"><svg><use href="#downloadIcon"/></svg>Export MP4</button>
-          <a id="download" class="primary" hidden download><svg><use href="#downloadIcon"/></svg>Save MP4</a>
-        </div>
-      </section>
-    </aside>
-
-    <section id="sheet" aria-labelledby="sheetTitle" hidden>
-      <div class="meta">
-        <h3 id="sheetTitle">Frames</h3><span id="summary"></span>
-        <button id="filter" aria-pressed="false" class="text"><i></i>Keyframes <span id="keyCount">0</span></button>
-      </div>
-      <div id="grid"></div>
-    </section>
-  </section>
-</main>
-<div id="drop" hidden>Drop to open this video</div>
-<div id="busy" hidden>
-  <div role="status">
-    <span id="job"></span><output id="percent"></output>
-    <progress max="1" aria-label="Processing video"></progress>
-    <p class="fine">Processing on your Mac</p>
-  </div>
-</div>
-<div id="error" role="alert" hidden><span></span><button title="Dismiss" aria-label="Dismiss"><svg><use href="#closeIcon"/></svg></button></div>
-</body>
+    <div id="error" role="alert" hidden>
+      <span></span
+      ><button title="Dismiss" aria-label="Dismiss">
+        <svg><use href="#closeIcon" /></svg>
+      </button>
+    </div>
+  </body>
 </html>

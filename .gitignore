@@ -22,3 +22,6 @@
 *.pyc
 !/art/*.swift
 !/Sculpture.command
+!/presets/
+!/presets/*.json
+!/requirements-click.txt

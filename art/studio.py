@@ -35,13 +35,20 @@ def number(v, low, high):
 
 def style(data):
     palette = data.get("color", "natural")
-    if palette not in ("natural", "warm", "spectrum"):
+    if palette not in ("natural", "warm", "spectrum", "cool", "mono", "gradient"):
         raise ValueError("Unknown color treatment.")
     return dict(
-        count=int(number(data.get("count", 7), 1, 24)),
-        spacing=int(number(data.get("spacing", 3), 1, 24)),
+        count=int(number(data.get("count", 7), 1, 48)),
+        spacing=int(number(data.get("spacing", 3), 1, 48)),
         opacity=number(data.get("opacity", 0.6), 0.05, 1),
         color=palette,
+        fade=number(data.get("fade", 0.8), 0, 3),
+        mix=number(data.get("mix", 0.75), 0, 1),
+        blur=number(data.get("blur", 0), 0, 12),
+        nearColor=str(data.get("nearColor", "#ff963e")),
+        farColor=str(data.get("farColor", "#42bcff")),
+        blend=data.get("blend", "normal"),
+        shape=data.get("shape", "solid"),
         stabilize=int(number(data.get("stabilize", 0), 0, 1)),
         audio=int(number(data.get("audio", 1), 0, 1)),
     )

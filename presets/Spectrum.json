@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "settings": {
+    "count": 12,
+    "spacing": 3,
+    "opacity": 0.74,
+    "color": "spectrum",
+    "fade": 0.51,
+    "mix": 0.8,
+    "blur": 0.0,
+    "nearColor": "#ff963e",
+    "farColor": "#42bcff",
+    "blend": "lighten",
+    "shape": "solid",
+    "stabilize": 0,
+    "audio": 1
+  }
+}

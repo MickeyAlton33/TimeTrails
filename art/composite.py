@@ -4,6 +4,7 @@ from collections import OrderedDict
 import colorsys
 import json
 import math
+import re
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -181,21 +182,112 @@ def estimate(job, report):
     report("Camera motion ready", 1.0)
 
 
-def _palette(mode, u):
+def _palette(mode, u, near="#ff963e", far="#42bcff"):
     """Make a shadow-to-highlight curve for this age in the trail."""
     if mode == "natural":
         return None
+    v = np.linspace(0.0, 1.0, 256)[:, None]
+    if mode == "mono":
+        return np.repeat(np.arange(256, dtype=np.uint8)[:, None, None], 3, axis=2)
     if mode == "warm":
         tint = np.array([1.0, 0.64 - 0.4 * u, 0.21 - 0.15 * u])
+    elif mode == "cool":
+        tint = np.array([0.12 + 0.22 * u, 0.97 - 0.66 * u, 1.0])
+    elif mode == "gradient":
+
+        def rgb(s):
+            if not re.fullmatch(r"#[0-9a-fA-F]{6}", s):
+                raise ValueError("Use six-digit hex colors.")
+            return np.array(list(bytes.fromhex(s[1:]))) / 255
+
+        # Interpolate the short hue arc so complementary endpoints do not turn gray.
+        a, b = [colorsys.rgb_to_hsv(*rgb(c)) for c in (near, far)]
+        start = a[0] if a[1] else b[0]
+        end = b[0] if b[1] else start
+        hue = start + u * ((end - start + 0.5) % 1 - 0.5)
+        tint = np.array(
+            colorsys.hsv_to_rgb(
+                hue % 1, (1 - u) * a[1] + u * b[1], (1 - u) * a[2] + u * b[2]
+            )
+        )
     else:
         tint = np.array(colorsys.hsv_to_rgb((0.495 + 0.59 * u) % 1, 0.91, 1.0))
-    v = np.linspace(0.0, 1.0, 256)[:, None]
     color = tint * (0.22 + 0.78 * np.minimum(v / 0.62, 1))
     color += (1.0 - tint) * np.maximum(0.0, v - 0.62) * 1.62
-    return np.uint8(np.round(color[:, None, ::-1] * 255))
+    return np.uint8(np.round(np.clip(color[:, None, ::-1], 0, 1) * 255))
 
 
-def _echo(dst, patch, matrix, opacity, lut):
+def _soften(image, alpha, sigma):
+    """Blur the premultiplied patch so camera pixels cannot bleed into the trail."""
+    if sigma < 0.25:
+        return image, alpha
+    packed = cv2.merge(
+        [
+            cv2.multiply(image, cv2.cvtColor(alpha, cv2.COLOR_GRAY2BGR), scale=1 / 255),
+            alpha,
+        ]
+    )
+    # Three equal box filters are a fast approximation at wider radii.
+    if sigma >= 2:
+        r = round(sigma - 0.45)
+        for _ in range(3):
+            packed = cv2.blur(
+                packed, (2 * r + 1, 2 * r + 1), borderType=cv2.BORDER_CONSTANT
+            )
+    else:
+        packed = cv2.GaussianBlur(packed, (0, 0), sigma, borderType=cv2.BORDER_CONSTANT)
+    opacity = packed[:, :, 3].copy()
+    value = cv2.divide(
+        packed[:, :, :3], cv2.cvtColor(opacity, cv2.COLOR_GRAY2BGR), scale=255
+    )
+    return value, opacity
+
+
+def _finish_patch(image, mask, shape, blur, scale):
+    if shape == "outline":
+        width = max(1, round(3 * scale))
+        inside = cv2.erode(
+            mask,
+            cv2.getStructuringElement(
+                cv2.MORPH_ELLIPSE, (width * 2 + 1, width * 2 + 1)
+            ),
+            borderType=cv2.BORDER_CONSTANT,
+            borderValue=0,
+        )
+        mask = cv2.subtract(mask, inside)
+        image = cv2.convertScaleAbs(image, alpha=0.65, beta=95)
+    if shape == "glow":
+        diffuse, spread = _soften(image, mask, max(1.0, scale * 10))
+        # Retain detail at the center and emit a wider, translucent fringe.
+        halo = cv2.subtract(spread, mask)
+        affected = halo > 1
+        image[affected] = cv2.convertScaleAbs(diffuse, alpha=1.16, beta=62)[affected]
+        mask = cv2.addWeighted(mask, 1.0, halo, 1.28, 0)
+    return _soften(image, mask, blur * scale)
+
+
+def _blend(region, image, alpha, opacity, mode, premultiplied=False):
+    if mode == "normal" and not premultiplied:
+        weight = alpha.astype(np.float32) * (opacity / 255.0)
+        region[:] = cv2.blendLinear(region, image, 1.0 - weight, weight)
+        return
+    mask = cv2.cvtColor(alpha, cv2.COLOR_GRAY2BGR)
+    premul = image if premultiplied else cv2.multiply(image, mask, scale=1 / 255)
+    if mode == "add":
+        region[:] = cv2.addWeighted(region, 1.0, premul, opacity, 0.0)
+    elif mode == "screen":
+        lift = cv2.multiply(cv2.bitwise_not(region), premul, scale=1 / 255)
+        region[:] = cv2.addWeighted(region, 1.0, lift, opacity, 0.0)
+    elif mode == "lighten":
+        lift = cv2.subtract(premul, cv2.multiply(region, mask, scale=1 / 255))
+        region[:] = cv2.addWeighted(region, 1.0, lift, opacity, 0.0)
+    else:
+        inverse = 1.0 - mask.astype("f") * (opacity / 255.0)
+        residual = cv2.multiply(region, inverse, dtype=cv2.CV_32F)
+        region[:] = cv2.addWeighted(residual, 1.0, premul, opacity, 0, dtype=cv2.CV_8U)
+
+
+def _echo(dst, patch, matrix, opacity, lut, blend="normal", mix=0.75):
     """Source-over a single old cutout, transforming only its bounded rectangle."""
     if patch is None:
         return
@@ -203,11 +295,10 @@ def _echo(dst, patch, matrix, opacity, lut):
     h, w = alpha.shape
     if lut is not None:
         dye = cv2.applyColorMap(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), lut)
-        image = cv2.addWeighted(image, 0.24, dye, 0.76, 0)
+        image = cv2.addWeighted(image, 1 - mix, dye, mix, 0)
     if matrix is None or np.max(np.abs(matrix - _ID)) < 1.0e-7:
         region = dst[y : y + h, x : x + w]
-        weight = alpha.astype(np.float32) * (opacity / 255.0)
-        region[:] = cv2.blendLinear(region, image, 1.0 - weight, weight)
+        _blend(region, image, alpha, opacity, blend)
         return
 
     height, width = dst.shape[:2]
@@ -236,13 +327,7 @@ def _echo(dst, patch, matrix, opacity, lut):
         packed, src_to_dst, (right - left, bottom - top), flags=cv2.INTER_LINEAR
     )
     region = dst[top:bottom, left:right]
-    inverse = 1.0 - data[:, :, 3].astype("f") * (opacity / 255.0)
-    residual = cv2.multiply(
-        region, cv2.cvtColor(inverse, cv2.COLOR_GRAY2BGR), dtype=cv2.CV_32F
-    )
-    region[:] = cv2.addWeighted(
-        residual, 1.0, data[:, :, :3], opacity, 0, dtype=cv2.CV_8U
-    )
+    _blend(region, data[:, :, :3], data[:, :, 3], opacity, blend, True)
 
 
 class _Timeline:
@@ -253,19 +338,45 @@ class _Timeline:
         self.spacing = int(settings.get("spacing", 3))
         self.opacity = float(settings.get("opacity", 0.6))
         mode = settings.get("color", "natural")
-        if not 1 <= self.count <= 24 or not 1 <= self.spacing <= 24:
-            raise ValueError("Trail count and spacing must each be between 1 and 24.")
-        if not 0.05 <= self.opacity <= 1 or mode not in ("natural", "warm", "spectrum"):
+        if not 1 <= self.count <= 48 or not 1 <= self.spacing <= 48:
+            raise ValueError("Trail count and spacing must each be between 1 and 48.")
+        if not 0.05 <= self.opacity <= 1 or mode not in (
+            "natural",
+            "warm",
+            "spectrum",
+            "cool",
+            "mono",
+            "gradient",
+        ):
             raise ValueError("Choose a valid opacity and trail color.")
         motion = _camera(self.job, (self.w, self.h, self.n))
         self.stabilize = bool(int(settings.get("stabilize", 0)))
         if motion is None and self.stabilize:
             raise ValueError("Measure the camera path before stabilizing.")
         self.steps, self.cuts = motion if motion else (None, np.zeros(self.n, bool))
+        self.shape = settings.get("shape", "solid")
+        self.mix = float(settings.get("mix", 0.75))
+        self.blur = float(settings.get("blur", 0))
+        self.scale = max(self.w, self.h) / 1920
+        self.blend = settings.get("blend", "normal")
+        fade = float(settings.get("fade", 0.8))
+        near = settings.get("nearColor", "#ff963e")
+        far = settings.get("farColor", "#42bcff")
+        if not 0 <= self.blur <= 12 or not 0 <= fade <= 3 or not 0 <= self.mix <= 1:
+            raise ValueError("Check the blur, fade and color mix.")
+        if self.shape not in ("solid", "glow", "outline") or self.blend not in (
+            "normal",
+            "screen",
+            "add",
+            "lighten",
+        ):
+            raise ValueError("Unknown effect.")
         self.layers = []
         for k in range(self.count):
-            amount = self.opacity * (1.0 - k / self.count) ** 0.78
-            self.layers.append((amount, _palette(mode, k / max(1, self.count - 1))))
+            amount = self.opacity * (1.0 - k / self.count) ** fade
+            self.layers.append(
+                (amount, _palette(mode, k / max(1, self.count - 1), near, far))
+            )
         self.cache = OrderedDict()
         self.bytes = 0
 
@@ -294,8 +405,24 @@ class _Timeline:
         if w * h:
             if image is None:
                 image = self.read(i, True)
-            crop = np.s_[y : y + h, x : x + w]
-            patch = (x, y, image[crop].copy(), mask[crop].copy())
+            pad = math.ceil(
+                (self.blur * 3 + (32 if self.shape == "glow" else 0)) * self.scale
+            )
+            right, bottom = min(self.w, x + w + pad), min(self.h, y + h + pad)
+            x, y = max(0, x - pad), max(0, y - pad)
+            w, h = right - x, bottom - y
+            crop = np.s_[y:bottom, x:right]
+            patch = (
+                x,
+                y,
+                *_finish_patch(
+                    image[crop].copy(),
+                    mask[crop].copy(),
+                    self.shape,
+                    self.blur,
+                    self.scale,
+                ),
+            )
             size = 4 * w * h
         self.cache[i] = (patch, size)
         self.bytes += size
@@ -336,7 +463,7 @@ class _Timeline:
             return scene
         result = scene.copy()
         for j, matrix, amount, lut in reversed(route):
-            _echo(result, self.remember(j), matrix, amount, lut)
+            _echo(result, self.remember(j), matrix, amount, lut, self.blend, self.mix)
         # Restore *all* foreground pixels once, including the tracked edge.
         # Repeated ghosts cannot leak through the present-day subject.
         cv2.copyTo(scene, subject, result)

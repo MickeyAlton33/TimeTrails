@@ -92,9 +92,17 @@ def main():
         signal.signal(signal.SIGTERM, lambda *args: sys.exit(0))
         sessions = ROOT / "runs" / "editor"
         sessions.mkdir(parents=True, exist_ok=True)
-        with TemporaryDirectory(dir=sessions) as scratch, server(
-            Path(scratch), args.port
-        ) as app:
+
+        def bind(folder):
+            # Keep a stable browser origin for the last-used style in the Mac app.
+            if os.environ.get("TIME_TRAILS_APP") == "1" and args.port == 0:
+                try:
+                    return server(folder, 8771)
+                except OSError:
+                    pass
+            return server(folder, args.port)
+
+        with TemporaryDirectory(dir=sessions) as scratch, bind(Path(scratch)) as app:
             url = f"http://127.0.0.1:{app.server_port}/"
             print(url, " Press Control+C to close your editing session.", flush=True)
             if args.open:
