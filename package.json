@@ -1,0 +1,8 @@
+{
+  "name": "time-trails",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": { "three": "0.187.0" },
+  "devDependencies": { "playwright": "1.60.0" }
+}

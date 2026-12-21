@@ -1,0 +1,52 @@
+"""Serialize foreground exports and read macOS memory pressure without touching other apps."""
+
+from contextlib import contextmanager
+import fcntl
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+HOME = ROOT / "runs" / "afterimages"
+
+
+def conditions(path=HOME):
+    disk = shutil.disk_usage(path if path.exists() else ROOT).free / 2**30
+    pressure = 1
+    if sys.platform == "darwin":
+        r = subprocess.run(
+            ["sysctl", "-n", "kern.memorystatus_vm_pressure_level"],
+            capture_output=True,
+            text=True,
+        )
+        if r.stdout.strip().isdigit():
+            pressure = int(r.stdout)
+    return {"level": pressure, "gib": round(disk, 2)}
+
+
+def ensure_room(path=HOME):
+    for n in range(16):
+        info = conditions(path)
+        if info["gib"] < 2:
+            raise RuntimeError("Under 2 GiB of disk space left. Stopping this export.")
+        if info["level"] <= 1:
+            return info
+        if n == 0:
+            print("Waiting for memory pressure to return to normal.", flush=True)
+        time.sleep(4)
+    raise RuntimeError("High system memory pressure persists. Try again later.")
+
+
+@contextmanager
+def exclusive():
+    HOME.mkdir(parents=True, exist_ok=True)
+    with (HOME / "working.lock").open("a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("Another Time Trails operation is in progress.")
+        info = ensure_room()
+        print("Resource check", info, flush=True)
+        yield
