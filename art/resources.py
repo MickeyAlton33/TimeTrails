@@ -2,6 +2,8 @@
 
 from contextlib import contextmanager
 import fcntl
+import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -9,7 +11,10 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-HOME = ROOT / "runs" / "afterimages"
+PROJECT = os.environ.get("TIME_TRAILS_PROJECT", "default")
+if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", PROJECT):
+    raise ValueError("Invalid project name.")
+HOME = ROOT / "runs" / PROJECT
 
 
 def conditions(path=HOME):
@@ -42,7 +47,7 @@ def ensure_room(path=HOME):
 @contextmanager
 def exclusive():
     HOME.mkdir(parents=True, exist_ok=True)
-    with (HOME / "working.lock").open("a+") as lock:
+    with (HOME.parent / "working.lock").open("a+") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
