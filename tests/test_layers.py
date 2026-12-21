@@ -6,8 +6,8 @@ import json
 import unittest
 import cv2
 import numpy as np
-from art import layers, studio
-from art.blender_export import _save_pass
+from art import layers, studio, space
+from art.blender_export import bake, _save_pass
 
 
 class Layers(unittest.TestCase):
@@ -86,6 +86,65 @@ class Layers(unittest.TestCase):
         self.assertEqual(a.index(2), 7)
         self.assertIsNone(b.index(2))
         self.assertEqual(self.compose(self.red).objects[0].index(1.125), 1)
+
+    def test_closed_volume_and_shared_rim(self):
+        import struct
+
+        folder = self.store.root / self.red["id"]
+        item = space.pose(folder, 2)
+        vertices, faces, center, jpeg = item
+        self.assertGreater(np.ptp(vertices[:, 2]), 0)
+        self.assertEqual(center, (46, 48.5))
+        self.assertTrue(np.isfinite(vertices).all())
+        edges = np.vstack((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
+        # Every edge has two faces, in opposite directions, including at the seam.
+        self.assertEqual(sorted(map(tuple, edges)), sorted(map(tuple, edges[:, ::-1])))
+        packet = space.packet(item)
+        n, f, x, y = struct.unpack_from("<IIff", packet)
+        self.assertEqual(packet[16 + 20 * n + 12 * f :], jpeg)
+        self.assertEqual((x, y), center)
+
+    def test_depth_follows_the_original_instant(self):
+        for rate, frame, old in ((1, 6, 4), (0.5, 6, 2), (2, 3, 2)):
+            data = dict(
+                layers=[
+                    self.base,
+                    dict(self.red, speed=rate),
+                    dict(self.blue, visible=False),
+                ]
+            )
+            scene, _ = space.prepare(self.store, data, studio.style)
+            live, first, last = scene["tracks"][0]["exposures"]
+            self.assertEqual(first["frames"][frame][:2], live["frames"][old][:2])
+            self.assertIsNone(first["frames"][0])
+            self.assertGreater(live["frames"][frame][1], first["frames"][frame][1])
+            self.assertFalse(scene["tracks"][1]["visible"])
+            self.assertEqual(last["lag"], 4)
+        with self.assertRaises(ValueError):
+            space.camera(dict(depth=float("nan")))
+
+    def test_solo_and_delayed_visibility(self):
+        active = self.store.root / self.red["id"]
+        scene, _ = space.prepare(
+            self.store, dict(settings=self.red["settings"]), studio.style, active
+        )
+        self.assertTrue(scene["clean"])
+        self.assertEqual(len(scene["tracks"][0]["exposures"]), 3)
+        self.assertEqual(space.packet(None), b"")
+        data = dict(layers=[self.base, dict(self.red, start=0.5, trails=False)])
+        scene, _ = space.prepare(self.store, data, studio.style)
+        (live,) = scene["tracks"][0]["exposures"]
+        self.assertIsNone(live["frames"][3])
+        self.assertEqual(live["frames"][4][0], 0)
+
+    def test_blender_tracks_share_source_meshes(self):
+        root = self.root / "stage"
+        data = dict(layers=[self.base, self.red, dict(self.red, speed=0.5)], audio=0)
+        result = bake(root, self.store, data, studio.style, lambda *args: None)
+        self.assertEqual(len(result["tracks"]), 2)
+        self.assertEqual(len(list(root.rglob("*.npz"))), 8)
+        self.assertEqual(len(list((root / "media/reference").glob("*.png"))), 8)
+        self.assertNotIn(self.red["id"], (root / "scene.json").read_text())
 
     def test_blender_plane_recenter_roundtrip(self):
         canvas = np.zeros((96, 144, 3), np.uint8)

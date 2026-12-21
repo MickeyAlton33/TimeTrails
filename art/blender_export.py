@@ -1,4 +1,4 @@
-"""Bake a portable, editable 2.5D Blender project with an exact reference sequence."""
+"""Bake a portable 3D motion study with an exact reference sequence."""
 
 from datetime import datetime
 import json
@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 
 from .resources import ROOT, ensure_room
-from . import composite as c
+from . import space
 from .layers import Mix, Store
 
 
@@ -100,138 +100,69 @@ def _sound(movie, root):
 
 
 def bake(root, store, params, style, report):
+    """Bake each unique source frame once. Blender shares it across the delay lines."""
     raw = params["layers"]
     mix = Mix(store, raw, style)
-    w, h, n = mix.w, mix.h, mix.n
-
-    def path(name):
-        f = root / name
-        f.mkdir(exist_ok=True, parents=True)
-        return f
-
-    reference = path("media/reference")
-    spec = dict(
-        width=w,
-        height=h,
-        fps=mix.fps,
-        count=n,
-        reference="media/reference/000001.png",
-        tracks=[],
-        audio=None,
-    )
-    if params.get("audio", 1):
-        spec["audio"] = _sound(mix, root)
-    # Export hidden object tracks too. Visibility is retained on their Blender collections.
-    all_live = (
-        mix
-        if all(p.get("visible", True) for p in raw)
-        else Mix(store, [dict(p, visible=True) for p in raw], style)
-    )
-    jobs = []
-
-    def add(name, role, live, trails, entry, settings):
-        prefix = f"media/track-{len(jobs)+1:02d}"
-        path(prefix + "/live")
-        if trails:
-            path(prefix + "/trails")
-        info = dict(
-            name=name,
-            role=role,
-            x=entry.get("x", 0.5),
-            y=entry.get("y", 0.5),
-            visible=bool(entry.get("visible", True)),
-            live=prefix + "/live/000001." + ("jpg" if role == "base" else "png"),
-            trails=(prefix + "/trails/000001.png") if trails else None,
-            settings=settings,
-        )
-        if role != "base":
-            info["motion"] = []
-        spec["tracks"].append(info)
-        jobs.append((info, live))
-
-    add(
-        "Background",
-        "base",
-        None,
-        mix.trails,
-        raw[0],
-        style(raw[0].get("settings", {})),
-    )
-    for index, obj in enumerate(all_live.objects, 1):
-        entry = raw[index]
-        add(
-            f"Object {index:02d}",
-            "object",
-            obj,
-            obj.trails and obj.track.count > 0,
-            entry,
-            style(entry.get("settings", {})),
-        )
-    if params.get("solo") and store.takes[raw[0]["id"]]["tracked"]:
-        add("Isolated subject", "object", None, False, dict(visible=False), {})
-    for i in range(n):
-        if i % 6 == 0:
+    spec, _ = space.prepare(store, params, style)
+    spec["reference"] = "media/reference/000001.png"
+    (root / "media").mkdir(parents=True, exist_ok=True)
+    spec["audio"] = _sound(mix, root) if params.get("audio", 1) else None
+    spec["background"] = "media/stage/000001.jpg"
+    reference = root / "media/reference"
+    stage = root / "media/stage"
+    reference.mkdir(parents=True)
+    stage.mkdir(parents=True)
+    for i in range(mix.n):
+        if i % 8 == 0:
             ensure_room(root)
-        report(f"Baking frame {i+1} of {n}", 0.02 + 0.81 * (i / n))
+        report(f"Reference frame {i+1} of {mix.n}", 0.02 + 0.48 * i / mix.n)
         number = f"{i+1:06d}"
         _png(reference / (number + ".png"), mix.compose(i, True))
-        for info, obj in jobs:
-
-            def blank():
-                return np.zeros((h, w, 3), np.uint8), np.zeros((h, w), np.uint8)
-
-            if info["role"] == "base":
-                dst = (root / info["live"]).with_name(number + ".jpg")
-                dst.hardlink_to(mix.job / "frames" / f"{i}.jpg")
-            else:
-                img, mask = blank()
-                if obj:
-                    obj.draw(img, i / mix.fps, False, part="live", coverage=mask)
-                else:
-                    matte = mix.base.read(i, False)
-                    c._echo(
-                        img,
-                        (0, 0, mix.base.read(i, True), matte),
-                        None,
-                        1,
-                        None,
-                        coverage=mask,
-                    )
-                shift = _save_pass(
-                    (root / info["live"]).with_name(number + ".png"), img, mask, True
-                )
-                if not np.any(mask) and info["motion"]:
-                    shift = info["motion"][-1]
-                info["motion"].append(shift)
-            if info["trails"]:
-                img, mask = blank()
-                if obj:
-                    obj.draw(img, i / mix.fps, False, part="trails", coverage=mask)
-                else:
-                    for j, matrix, opacity, lut in reversed(mix.base.echoes(i)):
-                        c._echo(
-                            img,
-                            mix.base.remember(j),
-                            matrix,
-                            opacity,
-                            lut,
-                            mix.base.blend,
-                            mix.base.mix,
-                            mask,
-                        )
-                    mask[mix.base.read(i, False) > 0] = 0
-                _save_pass(
-                    (root / info["trails"]).with_name(number + ".png"), img, mask
-                )
-    (root / "scene.json").write_text(json.dumps(spec, indent=2))
+        dst = stage / (number + ".jpg")
+        if spec["clean"]:
+            dst.write_bytes(space.backdrop(mix.job, i, True))
+        else:
+            dst.hardlink_to(mix.job / "frames" / f"{i}.jpg")
+    # Deduplicate repeated takes. Geometry lives in the blend after assembly.
+    used = {}
+    for track in spec["tracks"]:
+        slots = used.setdefault(track["id"], set())
+        slots.update(f[0] for e in track["exposures"] for f in e["frames"] if f)
+    total = sum(map(len, used.values()))
+    resolution = max(60, min(168, int(2300 / max(1, total) ** 0.5)))
+    done, library = 0, {}
+    for num, (key, indices) in enumerate(used.items(), 1):
+        prefix = f"media/take-{num:02d}"
+        folder = root / prefix
+        folder.mkdir()
+        origins = {}
+        for i in sorted(indices):
+            if done % 12 == 0:
+                ensure_room(root)
+            report(
+                f"Sculpting pose {done+1} of {total}", 0.5 + 0.32 * done / max(1, total)
+            )
+            done += 1
+            asset = space.pose(store.root / key, i, resolution, 1920)
+            if asset is None:
+                continue
+            vertices, triangles, origin, jpg = asset
+            path = folder / f"{i+1:06d}.jpg"
+            path.write_bytes(jpg)
+            np.savez(path.with_suffix(".npz"), vertices=vertices, triangles=triangles)
+            origins[str(i)] = origin
+        library[key] = (prefix, origins)
+    for track in spec["tracks"]:
+        track["folder"], track["origins"] = library[track.pop("id")]
+    (root / "scene.json").write_text(json.dumps(spec, indent=1))
     (root / "README.txt").write_text(
-        "Open Time Trails.blend after extracting the whole ZIP. Keep media beside it.\\n"
-        "Scene 01 contains the cutouts, their position curves and trail plates. Move the parents to reposition each pair.\\n"
-        "Trails and camera registration are baked. Editing a motion key does not re-simulate the trail.\\n"
-        "Scene 02 contains the exact reference pixels from Time Trails for matching special blend modes.\\n"
-        "Cutouts are flat and contain only detail visible in the original shots. The project contains images from your clips.\\n".replace(
-            "\\n", "\n"
-        )
+        "Open Time Trails.blend after extracting the entire ZIP. Keep media beside it.\n"
+        "01 · Motion in time opens on an angled view. Press Space to play. Orbit with the middle mouse button.\n"
+        "Select a Now or Echo mesh in the Outliner. Each has editable XYZ keys, opacity and a Geometry Nodes frame selector.\n"
+        "Use the view layer menu to isolate one exposure. Scale a subject control on Z to stretch its history.\n"
+        "02 · Exact composite plays the original flat edit with its effects. 03 · Pose library contains the individual meshes.\n"
+        "X/Y come from the recording. Z encodes playback time. Shell thickness and hidden surfaces are approximations.\n"
+        "Original colors and optional audio are included. See the Start here text in Blender for details.\n"
     )
     return spec
 
@@ -255,7 +186,7 @@ def assemble(folder, report):
         ],
         capture_output=True,
         text=True,
-        timeout=210,
+        timeout=600,
     )
     if r.returncode or not (folder / "Time Trails.blend").is_file():
         print((r.stdout + r.stderr)[-1100:], flush=True)
@@ -295,7 +226,7 @@ def package(store, params, style, report, active=None):
         files = [
             f
             for f in folder.rglob("*")
-            if f.is_file() and not f.name.endswith(".blend1")
+            if f.is_file() and f.suffix not in (".npz", ".blend1")
         ]
         size = sum(f.stat().st_size for f in files)
         if shutil.disk_usage(exports).free < size + 2 * 1024**3:
